@@ -110,6 +110,25 @@ kbd{background:#2a2e5c;border-radius:4px;padding:2px 7px;border:1px solid #4a4f8
 #sigWait{position:fixed;left:50%;bottom:150px;transform:translateX(-50%);z-index:36;background:#B3261E;
  border:3px solid #fff;border-radius:12px;padding:10px 18px;font-weight:800;font-size:14.5px;
  box-shadow:0 6px 0 rgba(0,0,0,.4);white-space:nowrap;}
+.obMk{font-size:26px;filter:drop-shadow(0 3px 3px rgba(0,0,0,.5));pointer-events:none;transition:transform .25s,opacity .25s;}
+.ghostMk{width:24px;height:24px;border-radius:50%;background:rgba(200,205,230,.45);border:2px dashed #fff;
+ pointer-events:none;position:relative;}
+.ghostMk::after{content:'BEST';position:absolute;top:-15px;left:50%;transform:translateX(-50%);
+ font-size:8px;font-weight:800;color:#fff;text-shadow:0 1px 2px #000;}
+#pops{position:fixed;left:0;right:0;top:42%;height:0;text-align:center;z-index:38;pointer-events:none;}
+.pop{position:absolute;left:50%;transform:translateX(-50%);font-weight:800;font-size:20px;color:var(--sign);
+ text-shadow:2px 2px 0 #000;animation:popup 1s forwards;white-space:nowrap;}
+.pop.bad{color:#FF6B6B;}
+@keyframes popup{0%{opacity:0;margin-top:12px}15%{opacity:1}100%{opacity:0;margin-top:-46px}}
+#playerEl.hit svg{animation:hitflash .15s 6;}
+@keyframes hitflash{50%{filter:brightness(3) saturate(0);}}
+.segRow{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;}
+.segBtn{padding:9px 20px;background:#1E2148;color:#cfd2e8;border:2px solid #4a4f8a;font-size:13px;border-radius:10px;}
+.segBtn.sel{background:var(--sign);color:#111;border-color:#111;}
+#rankRow{display:flex;align-items:center;gap:14px;}
+#rankRow #stRank{font-size:54px;font-weight:800;font-style:italic;color:var(--sign);
+ text-shadow:3px 3px 0 #000;line-height:1;}
+#rankRow #stRankCmt{font-size:13px;color:#cfd2e8;text-align:left;max-width:260px;}
 </style>
 </head>
 <body>
@@ -118,10 +137,13 @@ kbd{background:#2a2e5c;border-radius:4px;padding:2px 7px;border:1px solid #4a4f8
 <!-- HUD -->
 <div id="hud" class="hidden">
   <div class="pill"><span class="ring"></span><span id="hRings">0</span></div>
+  <div class="pill">SCORE <span id="hScore" style="color:var(--sign)">0</span></div>
   <div class="pill">⏱ <span id="hTime">0.0s</span></div>
+  <div class="pill">👻 <span id="hBest">--</span></div>
   <div class="pill">🏢 あと <span id="hDist">---</span> m</div>
   <div class="pill" id="hRoute" style="font-size:11.5px;"></div>
 </div>
+<div id="pops"></div>
 <div id="instr"><div class="banner" id="banner"><b></b><span></span></div></div>
 <div id="sigWait" class="hidden"></div>
 <div id="progWrap" class="hidden">
@@ -132,10 +154,11 @@ kbd{background:#2a2e5c;border-radius:4px;padding:2px 7px;border:1px solid #4a4f8
   <button class="cbtn small" id="btnPhoto"><span class="ico">🛰</span><span class="lbl">写真</span></button>
   <button class="cbtn small" id="btnBldg"><span class="ico">🏙</span><span class="lbl">建物</span></button>
   <button class="cbtn small" id="btnBird"><span class="ico">🗺</span>俯瞰</button>
+  <button class="cbtn" id="btnJump"><span class="ico">🦘</span>ジャンプ</button>
   <button class="cbtn" id="btnDash"><span class="ico">⚡</span>ダッシュ</button>
   <button class="cbtn" id="btnWalk"><span class="ico">▲</span>進む</button>
 </div>
-<div id="keyHint" class="hidden">PC：<kbd>↑</kbd>/<kbd>W</kbd> 進む　<kbd>Shift</kbd> ダッシュ<br>ドラッグで見回せる（進むと自動で向き直る）</div>
+<div id="keyHint" class="hidden">PC：<kbd>↑</kbd>/<kbd>W</kbd> 進む　<kbd>Shift</kbd> ダッシュ　<kbd>Space</kbd> ジャンプ<br>障害物はジャンプで回避（+50）。赤信号は止まれ。ギリギリ横断で+300</div>
 
 <!-- TITLE -->
 <div id="title" class="screen">
@@ -147,6 +170,12 @@ kbd{background:#2a2e5c;border-radius:4px;padding:2px 7px;border:1px solid #4a4f8
       <span class="desc">六本木駅ホーム → 5番出口<br>から地上ウォーク</span></button>
     <button class="routeBtn" id="btnOedo"><span class="mark" style="background:var(--oedo)">E</span><br>大江戸線スタート
       <span class="desc">地下約32mの深部から<br>エスカレーター3連 → 5番出口</span></button>
+  </div>
+  <div class="segRow">
+    <span style="font-size:12px;color:#a9adcc;align-self:center;">画質：</span>
+    <button class="segBtn sel" data-q="light">軽量</button>
+    <button class="segBtn" data-q="std">標準</button>
+    <button class="segBtn" data-q="high">高精細</button>
   </div>
   <div class="howto"><kbd>↑</kbd>/<kbd>W</kbd> または「進む」長押しで前進、<kbd>Shift</kbd>/「ダッシュ」で加速。<br>リングを拾いつつ、黄色い看板の道案内どおりにゴールを目指せ。</div>
   <div class="note3d">地図：© OpenStreetMap contributors（OpenFreeMap / MapLibre GL）／地表写真：地理院タイル<br>
@@ -179,7 +208,8 @@ kbd{background:#2a2e5c;border-radius:4px;padding:2px 7px;border:1px solid #4a4f8
 <div id="clear" class="screen hidden">
   <div class="eyebrow">MISSION COMPLETE</div>
   <h1 style="font-size:clamp(22px,5vw,38px)">11・12F 到着！</h1>
-  <div class="stats">RING <span id="stRings">0</span>　TIME <span id="stTime">0</span>　距離 <span id="stDist">0</span></div>
+  <div id="rankRow"><span id="stRank">A</span><span id="stRankCmt"></span></div>
+  <div class="stats">SCORE <span id="stScore">0</span>　RING <span id="stRings">0</span>　TIME <span id="stTime">0</span>　距離 <span id="stDist">0</span></div>
   <div class="panel"><h2>▍今日歩いたルート（<span id="recapRoute"></span>）</h2><div id="recapSteps"></div></div>
   <div class="tip"><b>🚇 裏技：</b>南北線が使えるなら「六本木一丁目」駅が最短。西改札から<b>1番出口方面</b>へ上がると外に出ずにティーキューブ1F直結。雨の日はこっち。</div>
   <div class="panel" id="quizPanel"></div>
@@ -294,6 +324,8 @@ const sfx={
  goal:()=>[523,659,784,1047].forEach((f,i)=>setTimeout(()=>beep(f,0.22,'square',0.06),i*130)),
  ding:()=>beep(1568,0.5,'sine',0.08,1560),
  step:()=>beep(220,0.03,'triangle',0.015),
+ hit:()=>beep(180,0.25,'sawtooth',0.07,90),
+ jump:()=>beep(300,0.16,'square',0.04,640),
 };
 
 /* ---------- state ---------- */
@@ -303,12 +335,24 @@ let S=0, bearing=75, rings=0, startT=0, elapsed=0;
 let walking=false, dashing=false, birdView=false;
 let playerMarker=null, ringItems=[], cpItems=[], banners=[], bannerTimer=null;
 let stepAcc=0;
+/* ゲーム性 */
+let quality='light'; // light|std|high
+let score=0, hits=0, totalRingCount=0, invuln=0;
+let jumpT=0; const JUMP_DUR=0.62;
+let obstacles=[]; const OB_EMO=['🚧','🧳','🐦','📱','🛴'];
+let bestRun=null, curSamples=[], lastSample=0, ghostMarker=null, bestUpdated=false, ghostIdx=0;
+let lastWin=0, lastWalk=0;
 
 /* ---------- PLATEAU (国土交通省 3D都市モデル・港区 / CC BY 4.0) ---------- */
 const PARAMS=new URLSearchParams(location.search);
-const PLATEAU_URL=(PARAMS.get('lod')==='low')
- ?'https://plateau.geospatial.jp/main/data/3d-tiles/bldg/13100_tokyo/13103_minato-ku/low_resolution/tileset.json'
- :'https://plateau.geospatial.jp/main/data/3d-tiles/bldg/13100_tokyo/13103_minato-ku/texture/tileset.json';
+const PLATEAU_TEX='https://plateau.geospatial.jp/main/data/3d-tiles/bldg/13100_tokyo/13103_minato-ku/texture/tileset.json';
+const PLATEAU_LOW='https://plateau.geospatial.jp/main/data/3d-tiles/bldg/13100_tokyo/13103_minato-ku/low_resolution/tileset.json';
+function plateauUrl(){
+ if(PARAMS.get('lod')==='hi')return PLATEAU_TEX;
+ if(PARAMS.get('lod')==='low')return PLATEAU_LOW;
+ return quality==='high'?PLATEAU_TEX:PLATEAU_LOW;
+}
+function sseQ(){return quality==='light'?36:(quality==='std'?20:12);} // 大きいほど軽い
 let deckOverlay=null, plateauTileLayer=null, plateauOn=false, plateauFailed=false;
 let buildingMode='osm'; // 'photoreal'|'plateau'|'osm'|'off'
 let userTouchedMode=false, lastDeckUpdate=0;
@@ -380,6 +424,7 @@ function initGoogle(){
      id:'google-3dtiles',
      data:'https://tile.googleapis.com/v1/3dtiles/root.json?key='+encodeURIComponent(googleKey),
      loader,opacity:1,pickable:false,
+     onTilesetLoad:ts=>{try{ts.options.maximumScreenSpaceError=Math.max(16,sseQ());}catch(e){}},
      onTileLoad:d=>{
        try{d.content.cartographicOrigin.z+=GOOGLE_Z_OFFSET;}catch(e){}
        if(!googleOn){googleOn=true;}
@@ -420,10 +465,11 @@ function initPlateau(){
    const loader=(window.loaders&&window.loaders.Tiles3DLoader)||undefined;
    plateauTileLayer=new deck.Tile3DLayer({
      id:'plateau-bldg',
-     data:PLATEAU_URL,
+     data:plateauUrl(),
      loader,
      opacity:1,
      pickable:false,
+     onTilesetLoad:ts=>{try{ts.options.maximumScreenSpaceError=sseQ();}catch(e){}},
      onTileLoad:d=>{
        // PLATEAUタイルを地表(z=0)へ接地：ジオイド高≒36.97m ＋ タイル内zmin中央値を差し引く
        try{
@@ -499,12 +545,15 @@ async function snapRoute(){
 
 /* ---------- map ---------- */
 function initMap(){
+ if(map)return;
+ const pr={light:1,std:Math.min(window.devicePixelRatio||1,1.5),high:Math.min(window.devicePixelRatio||1,2)}[quality];
  map=new maplibregl.Map({
    container:'map',
    style:'https://tiles.openfreemap.org/styles/liberty',
    center:START, zoom:16.5, pitch:60, bearing:75, maxPitch:85,
-   attributionControl:{compact:true,customAttribution:'国土交通省 Project PLATEAU（CC BY 4.0）| FOSSGIS Valhalla'},
-   canvasContextAttributes:{antialias:true},
+   pixelRatio:pr,
+   attributionControl:{compact:true,customAttribution:'国土交通省 Project PLATEAU（CC BY 4.0）| 地理院タイル | FOSSGIS'},
+   canvasContextAttributes:{antialias:quality==='high'},
  });
  map.on('load',()=>{
    mapReady=true;
@@ -578,16 +627,16 @@ function addGoalBeacon(){
 }
 
 /* ---------- collectibles / checkpoints ---------- */
-function clearMarkers(arr){for(const it of arr)it.marker.remove();arr.length=0;}
+function clearMarkers(arr){for(const it of arr)if(it.added!==false||it.added===undefined)it.marker.remove();arr.length=0;}
 function placeCollectibles(){
  if(!mapReady)return;
  clearMarkers(ringItems);clearMarkers(cpItems);
- // リング：24m間隔
- for(let s=30;s<path.len-35;s+=24){
+ // リング：28m間隔（マーカーはプレイヤー近傍のみDOMに追加して軽量化）
+ for(let s=30;s<path.len-35;s+=28){
    if(CHECKPOINTS.some(c=>Math.abs(c.f*path.len-s)<10))continue;
    const el=document.createElement('div');el.className='ringMk';
-   const mk=new maplibregl.Marker({element:el}).setLngLat(pointAt(path,s)).addTo(map);
-   ringItems.push({s,marker:mk,el,got:false});
+   const mk=new maplibregl.Marker({element:el}).setLngLat(pointAt(path,s));
+   ringItems.push({s,marker:mk,el,got:false,added:false});
  }
  // チェックポイント看板
  for(const c of CHECKPOINTS){
@@ -672,17 +721,23 @@ function playIntro(r,done){
 function startGame(rKey){
  if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){}}
  const gk=$('gkey');if(gk&&gk.value.trim())googleKey=gk.value.trim();
+ initMap();
  route=ROUTES[rKey];
  $('title').classList.add('hidden');
  $('hRoute').textContent=route.short+'→5番出口'+(routeSnapped?'（実測ルート）':'（近似ルート）');
  playIntro(route,()=>{
    const begin=()=>{
      mode='walk';S=0;rings=0;elapsed=0;startT=performance.now();
+     score=0;hits=0;invuln=0;jumpT=0;bestUpdated=false;
+     curSamples=[[0,0]];lastSample=0;ghostIdx=0;
      ['hud','progWrap','ctrl','keyHint'].forEach(id=>$(id).classList.remove('hidden'));
      refreshRouteLayers();
+     totalRingCount=ringItems.length;
+     genObstacles();
      for(const it of sigItems){it.crossed=false;it.waiting=false;it.phase=Math.random()*(it.def.red+it.def.green);}
      if(!playerMarker)makePlayer();
      playerMarker.setLngLat(pointAt(path,0));
+     setupGhost();
      bearing=bearingAt(path,0);
      if(googleKey&&!googleFailed&&buildingMode!=='photoreal')setBuildingMode('photoreal');
      map.jumpTo({center:pointAt(path,12),bearing,pitch:buildingMode==='photoreal'?68:79,zoom:buildingMode==='photoreal'?18.4:19.2});
@@ -691,8 +746,47 @@ function startGame(rKey){
    if(mapReady)begin();else map.once('load',begin);
  });
 }
+/* ---------- 障害物 ---------- */
+function genObstacles(){
+ for(const o of obstacles)if(o.added)o.marker.remove();
+ obstacles=[];
+ let tries=0;
+ while(obstacles.length<8&&tries++<300){
+   const s=60+Math.random()*(path.len-130);
+   if(sigItems.some(it=>Math.abs(it.s-s)<18))continue;
+   if(CHECKPOINTS.some(c=>Math.abs(c.f*path.len-s)<14))continue;
+   if(obstacles.some(o=>Math.abs(o.s-s)<28))continue;
+   const el=document.createElement('div');el.className='obMk';
+   el.textContent=OB_EMO[Math.floor(Math.random()*OB_EMO.length)];
+   obstacles.push({s,el,added:false,hit:false,jumped:false,
+     marker:new maplibregl.Marker({element:el,anchor:'bottom'}).setLngLat(pointAt(path,s))});
+ }
+ obstacles.sort((a,b)=>a.s-b.s);
+}
+/* ---------- ゴースト（ベスト記録の再走） ---------- */
+function setupGhost(){
+ if(ghostMarker){ghostMarker.remove();ghostMarker=null;}
+ if(!bestRun)return;
+ const el=document.createElement('div');el.className='ghostMk';
+ ghostMarker=new maplibregl.Marker({element:el,anchor:'center'}).setLngLat(pointAt(path,0)).addTo(map);
+ $('hBest').textContent=bestRun.time.toFixed(1)+'s';
+}
+function ghostS(t){
+ const sm=bestRun.samples;
+ while(ghostIdx<sm.length-1&&sm[ghostIdx+1][0]<t)ghostIdx++;
+ const a=sm[ghostIdx],b=sm[Math.min(ghostIdx+1,sm.length-1)];
+ const k=(t-a[0])/((b[0]-a[0])||1);
+ return a[1]+(b[1]-a[1])*Math.max(0,Math.min(1,k));
+}
+function popText(txt,bad){
+ const d=document.createElement('div');d.className='pop'+(bad?' bad':'');d.textContent=txt;
+ $('pops').appendChild(d);setTimeout(()=>d.remove(),1000);
+}
 function enterBuilding(){
  mode='elev';
+ curSamples.push([elapsed,path.len]);
+ if(!bestRun||elapsed<bestRun.time){bestRun={time:elapsed,samples:curSamples};bestUpdated=true;}
+ if(ghostMarker){ghostMarker.remove();ghostMarker=null;}
  ['hud','progWrap','ctrl','keyHint'].forEach(id=>$(id).classList.add('hidden'));
  $('banner').classList.remove('show');
  $('elev').classList.remove('hidden');
@@ -738,10 +832,20 @@ const QUIZ=[
  {q:'Q3. 11・12Fへのエレベーターは何階から乗る？',opts:['1階からそのまま','2階のエレベーターホール','地下1階'],ans:1},
 ];
 let quizIdx=0;
+function calcRank(){
+ if(hits===0&&elapsed<=75&&rings>=totalRingCount*0.8)return ['S','完璧。もう案内する側だ'];
+ if(hits<=1&&elapsed<=110)return ['A','ほぼ迷いなし。本番も余裕'];
+ if(elapsed<=170)return ['B','道は覚えた。次は信号運も味方に'];
+ return ['C','着いたことが偉い。もう一周どう？'];
+}
 function showClear(){
  mode='clear';
  $('elev').classList.add('hidden');
- $('stRings').textContent=rings;
+ const [rk,cmt]=calcRank();
+ $('stRank').textContent=rk;
+ $('stRankCmt').textContent=cmt+(bestUpdated?'　🏆ベスト更新！':'');
+ $('stScore').textContent=score;
+ $('stRings').textContent=rings+' / '+totalRingCount;
  $('stTime').textContent=elapsed.toFixed(1)+'s';
  $('stDist').textContent=Math.round(path.len)+'m';
  $('recapRoute').textContent=route.name+(routeSnapped?'・実測':'・近似');
@@ -772,14 +876,29 @@ function renderQuiz(){
 
 /* ---------- input ---------- */
 const keys={};
+function tryJump(){
+ if(mode!=='walk'||jumpT>0)return;
+ jumpT=0.0001;sfx.jump();
+}
 window.addEventListener('keydown',e=>{
  if(e.code==='ArrowUp'||e.code==='KeyW'){keys.fwd=true;e.preventDefault();}
  if(e.code==='ShiftLeft'||e.code==='ShiftRight')keys.dash=true;
+ if(e.code==='Space'){e.preventDefault();tryJump();}
  if(e.code==='KeyB')toggleBird();
 });
 window.addEventListener('keyup',e=>{
  if(e.code==='ArrowUp'||e.code==='KeyW')keys.fwd=false;
  if(e.code==='ShiftLeft'||e.code==='ShiftRight')keys.dash=false;
+});
+document.querySelectorAll('.segBtn').forEach(b=>{
+ b.addEventListener('click',()=>{
+   document.querySelectorAll('.segBtn').forEach(x=>x.classList.remove('sel'));
+   b.classList.add('sel');quality=b.dataset.q;
+   if(map&&map.setPixelRatio){
+     const pr={light:1,std:Math.min(window.devicePixelRatio||1,1.5),high:Math.min(window.devicePixelRatio||1,2)}[quality];
+     try{map.setPixelRatio(pr);}catch(e){}
+   }
+ });
 });
 function holdBtn(el,on,off){
  const start=e=>{e.preventDefault();el.classList.add('hold');on();};
@@ -789,6 +908,7 @@ function holdBtn(el,on,off){
 }
 holdBtn($('btnWalk'),()=>keys.btnFwd=true,()=>keys.btnFwd=false);
 holdBtn($('btnDash'),()=>{keys.btnFwd=true;keys.btnDash=true;},()=>{keys.btnFwd=false;keys.btnDash=false;});
+$('btnJump').addEventListener('pointerdown',e=>{e.preventDefault();tryJump();});
 $('btnBird').addEventListener('click',toggleBird);
 $('btnBldg').addEventListener('click',()=>{
  userTouchedMode=true;
@@ -839,6 +959,18 @@ function frame(now){
      }
    }
    let blockedBy=null;
+   invuln=Math.max(0,invuln-dt);
+   // ジャンプ物理（マーカー内のSVGを跳ねさせる）
+   if(jumpT>0){
+     jumpT+=dt;
+     const svg=el&&el.querySelector('svg');
+     if(jumpT>=JUMP_DUR){jumpT=0;if(svg)svg.style.transform='';}
+     else if(svg){
+       const k=jumpT/JUMP_DUR;
+       svg.style.transform='translateY('+(-52*Math.sin(Math.PI*k)).toFixed(1)+'px) rotate('+(k*360).toFixed(0)+'deg)';
+     }
+   }
+   const airborne=jumpT>0.08&&jumpT<0.54;
    if(walking){
      if(birdView){birdView=false;}
      const v=dashing?22:8; // m/s（ゲーム速度）
@@ -849,24 +981,57 @@ function frame(now){
        if(!it.crossed&&S<=stop+0.01&&newS>stop){
          const st=signalState(it,tNow);
          if(st.state==='red'){newS=stop;blockedBy={it,st};it.waiting=true;}
-         else{it.crossed=true;sfx.ring();}
+         else{
+           it.crossed=true;
+           if(st.remain<2.5){score+=300;popText('+300 ギリギリ横断！');sfx.ring();}
+         }
          break;
        }
      }
      S=newS;
-     stepAcc+=v*dt;if(stepAcc>4){stepAcc=0;if(!blockedBy)sfx.step();}
+     stepAcc+=v*dt;if(stepAcc>4){stepAcc=0;if(!blockedBy&&!airborne)sfx.step();}
+     // 障害物：ジャンプで回避、被弾でリング＆スコアを失う
+     for(const o of obstacles){
+       if(o.hit)continue;
+       if(Math.abs(o.s-S)<2.8){
+         if(airborne){
+           if(!o.jumped){o.jumped=true;score+=50;popText('+50 ナイスジャンプ');sfx.ring();}
+         }else if(invuln<=0){
+           o.hit=true;hits++;invuln=1.6;
+           const lose=Math.min(rings,5);rings-=lose;score=Math.max(0,score-200);
+           popText('-'+lose+'リング…',true);sfx.hit();
+           o.el.style.transform='rotate(70deg) translateY(6px)';o.el.style.opacity='.55';
+           if(el){el.classList.add('hit');setTimeout(()=>el.classList.remove('hit'),900);}
+         }
+       }
+     }
      // カメラ追従
      bearing=lerpAngle(bearing,bearingAt(path,S),Math.min(1,dt*3.2));
      const pr=buildingMode==='photoreal';
      map.jumpTo({center:pointAt(path,S+14),bearing,
        pitch:pr?68:79,zoom:pr?(dashing?18.1:18.4):(dashing?18.9:19.2)});
-     // 歩いた線
-     const w=map.getSource('walked');if(w)w.setData(routeGeoJSON(Math.min(S,path.len)));
-     if((buildingMode==='plateau'||buildingMode==='photoreal')&&now-lastDeckUpdate>140){lastDeckUpdate=now;updateDeckLayers();}
+     // 歩いた線（0.2秒スロットリング）
+     if(now-lastWalk>200){lastWalk=now;
+       const w=map.getSource('walked');if(w)w.setData(routeGeoJSON(Math.min(S,path.len)));}
+     if((buildingMode==='plateau'||buildingMode==='photoreal')&&now-lastDeckUpdate>160){lastDeckUpdate=now;updateDeckLayers();}
+     // ゴースト記録
+     if(elapsed-lastSample>0.25){lastSample=elapsed;curSamples.push([elapsed,S]);}
    }else{
      // 停止線で待機中に前進していなくても待機表示は維持
      for(const it of sigItems){
        if(it.waiting&&it.state==='red')blockedBy={it,st:signalState(it,tNow)};
+     }
+   }
+   // ゴースト再生
+   if(bestRun&&ghostMarker)ghostMarker.setLngLat(pointAt(path,Math.min(ghostS(elapsed),path.len)));
+   // マーカー窓管理（近傍300mのみDOMに置く）
+   if(now-lastWin>400){lastWin=now;
+     for(const arr of [ringItems,obstacles]){
+       for(const it of arr){
+         const want=!it.got&&Math.abs(it.s-S)<300;
+         if(want&&!it.added){it.marker.addTo(map);it.added=true;}
+         else if(!want&&it.added){it.marker.remove();it.added=false;}
+       }
      }
    }
    const sw=$('sigWait');
@@ -877,8 +1042,8 @@ function frame(now){
    if(playerMarker)playerMarker.setLngLat(pointAt(path,Math.min(S,path.len)));
    // リング
    for(const r of ringItems){
-     if(!r.got&&Math.abs(r.s-S)<7){r.got=true;rings++;sfx.ring();r.el.classList.add('got');
-       setTimeout(()=>r.el.style.display='none',380);}
+     if(!r.got&&Math.abs(r.s-S)<7){r.got=true;rings++;score+=100;sfx.ring();r.el.classList.add('got');
+       setTimeout(()=>{if(r.added){r.marker.remove();r.added=false;}},380);}
    }
    // チェックポイント
    for(const it of cpItems){
@@ -886,6 +1051,7 @@ function frame(now){
    }
    // HUD
    $('hRings').textContent=rings;
+   $('hScore').textContent=score;
    $('hTime').textContent=elapsed.toFixed(1)+'s';
    $('hDist').textContent=Math.max(0,Math.round(path.len-S));
    $('progFill').style.width=Math.min(100,S/path.len*100)+'%';
@@ -897,8 +1063,7 @@ function frame(now){
 requestAnimationFrame(frame);
 
 /* ---------- boot ---------- */
-initMap();
-snapRoute();
+snapRoute(); // 地図はゲーム開始時（画質確定後）に生成
 </script>
 </body>
 </html>

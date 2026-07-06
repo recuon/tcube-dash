@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>T-CUBE DASH 3D ─ 実際の六本木を歩いてティーキューブへ</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.7.3/maplibre-gl.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.7.3/maplibre-gl.min.js"></script>
+<script src="https://unpkg.com/deck.gl@8.9.36/dist.min.js"></script>
+<script src="https://unpkg.com/@loaders.gl/3d-tiles@3.4.15/dist/dist.min.js"></script>
+<style>
+:root{--ink:#12142B;--sign:#F7C948;--hibiya:#9C9C99;--oedo:#B6007A;--namboku:#00AC9B;}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+html,body{height:100%;overflow:hidden;background:var(--ink);
+ font-family:'Hiragino Kaku Gothic ProN','Hiragino Sans','Yu Gothic UI',Meiryo,sans-serif;color:#F5F2EA;}
+#map{position:fixed;inset:0;}
+.hidden{display:none!important;}
+.screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+ gap:18px;padding:24px;text-align:center;background:linear-gradient(180deg,#181B3A,#12142B);z-index:60;}
+.eyebrow{font-size:12px;letter-spacing:.35em;color:var(--sign);font-weight:700;}
+h1{font-size:clamp(28px,6.5vw,54px);font-weight:800;font-style:italic;line-height:1.12;
+ text-shadow:4px 4px 0 #000,8px 8px 0 rgba(247,201,72,.35);}
+h1 small{display:block;font-size:.4em;font-style:normal;letter-spacing:.18em;color:#cfd2e8;margin-top:8px;}
+.dest{background:var(--sign);color:#111;font-weight:800;padding:8px 16px;border-radius:6px;font-size:13.5px;box-shadow:0 4px 0 #b98f1e;}
+.routes{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;}
+button{font-family:inherit;cursor:pointer;border:none;border-radius:12px;font-weight:800;}
+.routeBtn{width:min(240px,42vw);padding:16px 12px;background:#1E2148;color:#fff;border:3px solid #363a6e;font-size:15px;transition:transform .12s;}
+.routeBtn:hover{transform:translateY(-3px);}
+.routeBtn .mark{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;
+ font-size:14px;color:#fff;margin-bottom:6px;border:3px solid #fff;}
+.routeBtn .desc{display:block;font-size:11px;font-weight:400;color:#b9bdd9;margin-top:6px;line-height:1.5;}
+.howto{font-size:12px;color:#a9adcc;line-height:1.8;}
+kbd{background:#2a2e5c;border-radius:4px;padding:2px 7px;border:1px solid #4a4f8a;}
+.note3d{font-size:11px;color:#8f94b8;max-width:520px;line-height:1.7;}
+/* ---- station intro ---- */
+#intro .depth{font-size:44px;font-weight:800;color:var(--sign);font-variant-numeric:tabular-nums;}
+.escRow{display:flex;gap:14px;}
+.escIcon{width:52px;height:52px;border-radius:10px;border:3px solid #4a4f8a;display:flex;align-items:center;
+ justify-content:center;font-size:24px;opacity:.25;transition:.3s;}
+.escIcon.on{opacity:1;border-color:var(--sign);background:rgba(247,201,72,.15);}
+/* ---- HUD ---- */
+#hud{position:fixed;top:10px;left:10px;right:10px;display:flex;gap:8px;align-items:flex-start;z-index:30;pointer-events:none;flex-wrap:wrap;}
+.pill{background:rgba(10,12,35,.78);border-radius:20px;padding:8px 14px;font-weight:800;font-size:14px;
+ display:flex;align-items:center;gap:7px;backdrop-filter:blur(4px);}
+.pill .ring{width:15px;height:15px;border:3.5px solid var(--sign);border-radius:50%;display:inline-block;}
+#instr{position:fixed;top:58px;left:50%;transform:translateX(-50%);width:min(560px,94vw);z-index:35;pointer-events:none;}
+.banner{background:var(--sign);color:#111;border:3px solid #111;border-radius:10px;padding:12px 16px;
+ box-shadow:0 6px 0 rgba(0,0,0,.45);opacity:0;transform:translateY(-16px);transition:.3s;}
+.banner.show{opacity:1;transform:none;}
+.banner b{display:block;font-size:16px;margin-bottom:3px;}
+.banner span{font-size:12.5px;line-height:1.5;display:block;}
+#progWrap{position:fixed;left:50%;transform:translateX(-50%);bottom:96px;width:min(440px,86vw);z-index:30;pointer-events:none;}
+#progLabels{display:flex;justify-content:space-between;font-size:10.5px;font-weight:800;margin-bottom:3px;text-shadow:0 1px 3px #000;}
+#progBar{height:9px;background:rgba(10,12,35,.7);border-radius:5px;overflow:hidden;}
+#progFill{height:100%;width:0;background:var(--sign);border-radius:5px;transition:width .2s;}
+/* ---- controls ---- */
+#ctrl{position:fixed;right:14px;bottom:16px;display:flex;flex-direction:column;gap:10px;z-index:40;align-items:flex-end;}
+.cbtn{width:74px;height:74px;border-radius:50%;background:rgba(10,12,35,.82);color:#fff;font-size:13px;
+ border:3px solid #4a4f8a;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+ user-select:none;touch-action:none;backdrop-filter:blur(4px);}
+.cbtn .ico{font-size:22px;line-height:1;}
+.cbtn:active,.cbtn.hold{background:var(--sign);color:#111;border-color:#111;}
+.cbtn.small{width:56px;height:56px;font-size:10px;}
+#keyHint{position:fixed;left:14px;bottom:16px;z-index:30;font-size:11px;color:rgba(255,255,255,.85);
+ background:rgba(10,12,35,.7);padding:8px 12px;border-radius:10px;line-height:1.7;}
+/* ---- elevator ---- */
+#elev{background:rgba(10,12,30,.96);}
+#floorNum{font-size:88px;font-weight:800;color:var(--sign);font-variant-numeric:tabular-nums;}
+/* ---- clear ---- */
+#clear{overflow:auto;justify-content:flex-start;padding-top:38px;z-index:70;}
+.panel{background:#1B1E44;border:2px solid #3a3f78;border-radius:14px;padding:16px 18px;max-width:560px;width:100%;text-align:left;}
+.panel h2{font-size:14px;color:var(--sign);letter-spacing:.15em;margin-bottom:8px;}
+.step{display:flex;gap:10px;font-size:13px;line-height:1.7;padding:6px 0;border-bottom:1px dashed #34386b;}
+.step:last-child{border-bottom:none;}
+.step .no{flex:none;width:21px;height:21px;border-radius:50%;background:var(--sign);color:#111;font-weight:800;font-size:11.5px;
+ display:flex;align-items:center;justify-content:center;margin-top:2px;}
+.tip{background:rgba(0,172,155,.12);border:1.5px solid var(--namboku);border-radius:10px;padding:10px 14px;font-size:12px;line-height:1.7;max-width:560px;width:100%;text-align:left;}
+.tip b{color:var(--namboku);}
+.stats{display:flex;gap:22px;font-size:13px;font-weight:700;}
+.stats span{color:var(--sign);font-size:19px;}
+.quizQ{font-size:14.5px;font-weight:800;margin-bottom:9px;}
+.quizOpts{display:flex;flex-direction:column;gap:8px;}
+.quizOpts button{padding:10px;background:#2a2e5c;color:#fff;font-size:13px;text-align:left;border:2px solid #4a4f8a;}
+.quizOpts button.correct{background:#1d5c3a;border-color:#3adb84;}
+.quizOpts button.wrong{background:#5c1d2a;border-color:#db3a5c;}
+.bigBtn{padding:13px 32px;background:var(--sign);color:#111;font-size:15px;box-shadow:0 5px 0 #b98f1e;}
+.ghostBtn{padding:11px 20px;background:transparent;color:#cfd2e8;border:2px solid #4a4f8a;font-size:12.5px;}
+/* ---- toast ---- */
+#toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#5c1d2a;border:2px solid #db3a5c;
+ border-radius:10px;padding:12px 18px;font-size:12.5px;z-index:80;max-width:90vw;line-height:1.6;}
+/* ---- map markers ---- */
+.playerMk{width:46px;height:56px;pointer-events:none;filter:drop-shadow(0 3px 4px rgba(0,0,0,.5));}
+.playerMk.dash{animation:shake .12s infinite;}
+@keyframes shake{0%{transform:translateX(-1.5px)}50%{transform:translateX(1.5px)}100%{transform:translateX(-1.5px)}}
+.ringMk{width:22px;height:22px;border:5px solid var(--sign);border-radius:50%;box-shadow:0 0 10px rgba(247,201,72,.9);
+ animation:spin 1s linear infinite;pointer-events:none;}
+@keyframes spin{0%{transform:scaleX(1)}50%{transform:scaleX(.25)}100%{transform:scaleX(1)}}
+.ringMk.got{transition:.35s;transform:scale(2.4)!important;opacity:0;}
+.cpMk{background:var(--sign);color:#111;border:2px solid #111;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:800;
+ white-space:nowrap;box-shadow:0 3px 0 rgba(0,0,0,.4);pointer-events:none;}
+.cpMk.done{opacity:.45;}
+.goalMk{background:#12142B;color:var(--sign);border:2px solid var(--sign);border-radius:8px;padding:6px 10px;
+ font-size:12px;font-weight:800;white-space:nowrap;animation:pulse 1.4s infinite;pointer-events:none;}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(247,201,72,.7)}50%{box-shadow:0 0 0 12px rgba(247,201,72,0)}}
+.sigMk{display:flex;flex-direction:column;align-items:center;gap:3px;pointer-events:none;}
+.sigMk .lamp{width:20px;height:20px;border-radius:50%;border:3px solid #111;}
+.sigMk.red .lamp{background:#E8413C;box-shadow:0 0 12px #E8413C;}
+.sigMk.green .lamp{background:#39D98A;box-shadow:0 0 12px #39D98A;}
+.sigMk .nm{background:rgba(10,12,35,.82);padding:2px 7px;border-radius:5px;font-size:10px;font-weight:800;white-space:nowrap;}
+#sigWait{position:fixed;left:50%;bottom:150px;transform:translateX(-50%);z-index:36;background:#B3261E;
+ border:3px solid #fff;border-radius:12px;padding:10px 18px;font-weight:800;font-size:14.5px;
+ box-shadow:0 6px 0 rgba(0,0,0,.4);white-space:nowrap;}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div class="pill"><span class="ring"></span><span id="hRings">0</span></div>
+  <div class="pill">⏱ <span id="hTime">0.0s</span></div>
+  <div class="pill">🏢 あと <span id="hDist">---</span> m</div>
+  <div class="pill" id="hRoute" style="font-size:11.5px;"></div>
+</div>
+<div id="instr"><div class="banner" id="banner"><b></b><span></span></div></div>
+<div id="sigWait" class="hidden"></div>
+<div id="progWrap" class="hidden">
+  <div id="progLabels"><span>🚇 六本木駅 5番出口</span><span>T-CUBE 🏢</span></div>
+  <div id="progBar"><div id="progFill"></div></div>
+</div>
+<div id="ctrl" class="hidden">
+  <button class="cbtn small" id="btnBldg"><span class="ico">🏙</span><span class="lbl">建物</span></button>
+  <button class="cbtn small" id="btnBird"><span class="ico">🗺</span>俯瞰</button>
+  <button class="cbtn" id="btnDash"><span class="ico">⚡</span>ダッシュ</button>
+  <button class="cbtn" id="btnWalk"><span class="ico">▲</span>進む</button>
+</div>
+<div id="keyHint" class="hidden">PC：<kbd>↑</kbd>/<kbd>W</kbd> 進む　<kbd>Shift</kbd> ダッシュ<br>ドラッグで見回せる（進むと自動で向き直る）</div>
+
+<!-- TITLE -->
+<div id="title" class="screen">
+  <div class="eyebrow">REAL ROPPONGI ─ OPENSTREETMAP 3D</div>
+  <h1>T-CUBE DASH 3D<small>実際の道を歩いて 六本木ティーキューブ 11・12F へ</small></h1>
+  <div class="dest">🏁 GOAL：六本木ティーキューブ（港区六本木3-1-1）11・12階</div>
+  <div class="routes">
+    <button class="routeBtn" id="btnHibiya"><span class="mark" style="background:var(--hibiya)">H</span><br>日比谷線スタート
+      <span class="desc">六本木駅ホーム → 5番出口<br>から地上ウォーク</span></button>
+    <button class="routeBtn" id="btnOedo"><span class="mark" style="background:var(--oedo)">E</span><br>大江戸線スタート
+      <span class="desc">地下約32mの深部から<br>エスカレーター3連 → 5番出口</span></button>
+  </div>
+  <div class="howto"><kbd>↑</kbd>/<kbd>W</kbd> または「進む」長押しで前進、<kbd>Shift</kbd>/「ダッシュ」で加速。<br>リングを拾いつつ、黄色い看板の道案内どおりにゴールを目指せ。</div>
+  <div class="note3d">地図：© OpenStreetMap contributors（OpenFreeMap / MapLibre GL）<br>
+  建物3D：<b>国土交通省 Project PLATEAU</b> 3D都市モデル・港区（CC BY 4.0）を3D Tilesストリーミングで実寸表示。読み込めない環境ではOSM建物に自動フォールバック（🏙ボタンで切替可）。<br>
+  歩行ルート：OSMベースの経路探索（FOSSGIS Valhalla）で実際の歩道に沿って生成。オフライン時は近似ルート。<br>※ 通信必須。表示されない場合はファイルをダウンロードしてブラウザで直接開いてください。</div>
+</div>
+
+<!-- STATION INTRO -->
+<div id="intro" class="screen hidden">
+  <div class="eyebrow" id="inLine"></div>
+  <h1 style="font-size:clamp(22px,4.5vw,34px)" id="inTitle"></h1>
+  <div class="depth" id="inDepth">-32m</div>
+  <div class="escRow" id="inEsc"></div>
+  <div class="howto" id="inText"></div>
+  <button class="ghostBtn" id="inSkip">スキップ ▶</button>
+</div>
+
+<!-- ELEVATOR -->
+<div id="elev" class="screen hidden">
+  <div class="eyebrow">ROPPONGI T-CUBE</div>
+  <h1 style="font-size:clamp(20px,4vw,30px)" id="elTitle">1F エントランス → エスカレーターで2Fへ</h1>
+  <div id="floorNum">1F</div>
+  <div class="howto" id="elText"></div>
+</div>
+
+<!-- CLEAR -->
+<div id="clear" class="screen hidden">
+  <div class="eyebrow">MISSION COMPLETE</div>
+  <h1 style="font-size:clamp(22px,5vw,38px)">11・12F 到着！</h1>
+  <div class="stats">RING <span id="stRings">0</span>　TIME <span id="stTime">0</span>　距離 <span id="stDist">0</span></div>
+  <div class="panel"><h2>▍今日歩いたルート（<span id="recapRoute"></span>）</h2><div id="recapSteps"></div></div>
+  <div class="tip"><b>🚇 裏技：</b>南北線が使えるなら「六本木一丁目」駅が最短。西改札から<b>1番出口方面</b>へ上がると外に出ずにティーキューブ1F直結。雨の日はこっち。</div>
+  <div class="panel" id="quizPanel"></div>
+  <div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center;">
+    <button class="bigBtn" id="btnRetry">もう一度歩く</button>
+    <button class="ghostBtn" id="btnTitle">路線を選び直す</button>
+  </div>
+  <div style="height:30px"></div>
+</div>
+
+<div id="toast" class="hidden"></div>
+
+<script>
+"use strict";
+/* =====================================================================
+   T-CUBE DASH 3D
+   実マップ: MapLibre GL + OpenFreeMap (© OpenStreetMap contributors)
+   歩行ルート: FOSSGIS Valhalla (pedestrian) → 失敗時は内蔵の近似ルート
+   六本木駅5番出口 → 六本木通りを溜池山王方面へ → ティーキューブ(六本木3-1-1)
+===================================================================== */
+const START=[139.73230,35.66323];          // 六本木駅5番出口付近（六本木通り南側歩道）
+const GOAL =[139.738223,35.665543];        // 六本木ティーキューブ エントランス（実測）
+/* 六本木通り南側歩道に沿った道なりの内蔵ルート（交差点実座標でアンカー済み） */
+const FALLBACK=[START,
+ [139.73300,35.66349],[139.73380,35.66380],[139.73460,35.66410],
+ [139.73540,35.66441],[139.73620,35.66471],[139.73700,35.66502],
+ [139.73780,35.66532],[139.73810,35.66543],GOAL];
+
+/* 信号（横断歩道）：赤なら止まる。位置はルート上へ自動投影 */
+const SIGNALS=[
+ {name:'六本木三丁目交差点',lngLat:[139.73500,35.66427],red:5,green:8},
+ {name:'グランドタワー前の横断歩道',lngLat:[139.73780,35.66532],red:4,green:8},
+];
+
+const CHECKPOINTS=[
+ {f:0.001,title:'5番出口から地上へ！',sub:'六本木通りの南側歩道を【溜池山王方面】へ。ここから約600m、ずっと下り坂だ',label:'5番出口'},
+ {f:0.20,title:'首都高3号の高架下を直進',sub:'頭上は首都高速。道なりに東へ下るだけ。迷いようがない',label:'首都高高架下'},
+ {f:0.46,title:'六本木三丁目交差点',sub:'信号を守って渡り、さらに直進。もう半分きた',label:'六本木三丁目'},
+ {f:0.78,title:'右手に六本木グランドタワー',sub:'テレビ東京の入る高層ビル。横断歩道を渡ればゴール目前！',label:'グランドタワー'},
+ {f:0.94,title:'六本木一丁目駅エリアに到着',sub:'グランドタワーの並び、ガラス張りの高層ビル＝六本木ティーキューブ（六本木3-1-1）',label:'ティーキューブ'},
+];
+const ROUTES={
+ hibiya:{key:'hibiya',name:'日比谷線ルート',short:'日比谷線',color:'#9C9C99',mark:'H',depth:-13,esc:1,
+   text:'日比谷線ホームから改札へ。案内板の【5番出口】を目指す'},
+ oedo:{key:'oedo',name:'大江戸線ルート',short:'大江戸線',color:'#B6007A',mark:'E',depth:-32,esc:3,
+   text:'大江戸線六本木駅は日本屈指の深さ。エスカレーターを乗り継いで【5番出口】へ。約束の5分前行動！'}
+};
+
+/* ---------- geo utils ---------- */
+const MLAT=111320, MLON=111320*Math.cos(35.664*Math.PI/180);
+function buildPath(coords){
+ const cum=[0];
+ for(let i=1;i<coords.length;i++){
+   const dx=(coords[i][0]-coords[i-1][0])*MLON, dy=(coords[i][1]-coords[i-1][1])*MLAT;
+   cum.push(cum[i-1]+Math.hypot(dx,dy));
+ }
+ return {coords,cum,len:cum[cum.length-1]};
+}
+function pointAt(P,s){
+ s=Math.max(0,Math.min(P.len,s));
+ let i=1;while(i<P.cum.length-1&&P.cum[i]<s)i++;
+ const seg=P.cum[i]-P.cum[i-1]||1, t=(s-P.cum[i-1])/seg;
+ const a=P.coords[i-1],b=P.coords[i];
+ return [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t];
+}
+function bearingAt(P,s){
+ const a=pointAt(P,Math.max(0,s-2)), b=pointAt(P,Math.min(P.len,s+10));
+ return Math.atan2((b[0]-a[0])*MLON,(b[1]-a[1])*MLAT)*180/Math.PI;
+}
+function lerpAngle(a,b,t){const d=((b-a+540)%360)-180;return a+d*t;}
+function projectToPath(P,lngLat){
+ let best={d:1e9,s:0};
+ for(let i=1;i<P.coords.length;i++){
+   const a=P.coords[i-1],b=P.coords[i];
+   const bx=(b[0]-a[0])*MLON, by=(b[1]-a[1])*MLAT;
+   const px=(lngLat[0]-a[0])*MLON, py=(lngLat[1]-a[1])*MLAT;
+   const L2=bx*bx+by*by||1;
+   let t=(px*bx+py*by)/L2;t=Math.max(0,Math.min(1,t));
+   const d=Math.hypot(px-bx*t,py-by*t);
+   if(d<best.d)best={d,s:P.cum[i-1]+Math.sqrt(L2)*t};
+ }
+ return best;
+}
+function decodePolyline6(str){ // Valhalla shape (precision 1e6)
+ let idx=0,lat=0,lon=0;const out=[];
+ while(idx<str.length){
+   for(const which of [0,1]){
+     let shift=0,result=0,byte;
+     do{byte=str.charCodeAt(idx++)-63;result|=(byte&0x1f)<<shift;shift+=5;}while(byte>=0x20);
+     const d=(result&1)?~(result>>1):(result>>1);
+     if(which===0)lat+=d;else lon+=d;
+   }
+   out.push([lon/1e6,lat/1e6]);
+ }
+ return out;
+}
+
+/* ---------- audio ---------- */
+let AC=null;
+function beep(f,d,type,v,slide){
+ if(!AC)return;
+ const o=AC.createOscillator(),g=AC.createGain();
+ o.type=type||'square';o.frequency.value=f;
+ if(slide)o.frequency.exponentialRampToValueAtTime(slide,AC.currentTime+d);
+ g.gain.value=v||0.05;g.gain.exponentialRampToValueAtTime(0.0001,AC.currentTime+d);
+ o.connect(g);g.connect(AC.destination);o.start();o.stop(AC.currentTime+d);
+}
+const sfx={
+ ring:()=>beep(1180,0.09,'square',0.045,1560),
+ sign:()=>{beep(660,0.1,'square',0.05);setTimeout(()=>beep(880,0.14,'square',0.05),100);},
+ goal:()=>[523,659,784,1047].forEach((f,i)=>setTimeout(()=>beep(f,0.22,'square',0.06),i*130)),
+ ding:()=>beep(1568,0.5,'sine',0.08,1560),
+ step:()=>beep(220,0.03,'triangle',0.015),
+};
+
+/* ---------- state ---------- */
+let map=null, mapReady=false, path=buildPath(FALLBACK), routeSnapped=false;
+let route=null, mode='title'; // title|intro|walk|elev|clear
+let S=0, bearing=75, rings=0, startT=0, elapsed=0;
+let walking=false, dashing=false, birdView=false;
+let playerMarker=null, ringItems=[], cpItems=[], banners=[], bannerTimer=null;
+let stepAcc=0;
+
+/* ---------- PLATEAU (国土交通省 3D都市モデル・港区 / CC BY 4.0) ---------- */
+const PLATEAU_URL='https://plateau.geospatial.jp/main/data/3d-tiles/bldg/13100_tokyo/13103_minato-ku/low_resolution/tileset.json';
+let deckOverlay=null, plateauTileLayer=null, plateauOn=false, plateauFailed=false;
+let buildingMode='osm'; // 'plateau'|'osm'|'off' ─ PLATEAU読込成功時に自動でplateauへ
+let userTouchedMode=false, lastDeckUpdate=0;
+
+function coordsUpto(upto){
+ const out=[];
+ for(let i=0;i<path.coords.length;i++){if(path.cum[i]<=upto)out.push(path.coords[i]);}
+ out.push(pointAt(path,Math.max(0,Math.min(path.len,upto))));
+ return out;
+}
+function updateDeckLayers(){
+ if(!deckOverlay)return;
+ const layers=[];
+ if(buildingMode==='plateau'){
+   if(plateauTileLayer)layers.push(plateauTileLayer);
+   // PLATEAUは別キャンバス描画のため、ルート線もdeck側に持たせて建物との前後関係を正しくする
+   layers.push(new deck.PathLayer({id:'d-route-casing',data:[{p:path.coords}],getPath:d=>d.p,
+     getColor:[17,17,20,230],getWidth:4.6,widthUnits:'meters',widthMinPixels:6,capRounded:true,jointRounded:true}));
+   layers.push(new deck.PathLayer({id:'d-route',data:[{p:path.coords}],getPath:d=>d.p,
+     getColor:[247,201,72,255],getWidth:2.6,widthUnits:'meters',widthMinPixels:3.5,capRounded:true,jointRounded:true}));
+   layers.push(new deck.PathLayer({id:'d-walked',data:[{p:coordsUpto(S)}],getPath:d=>d.p,
+     getColor:[46,99,217,255],getWidth:2.9,widthUnits:'meters',widthMinPixels:4,capRounded:true,jointRounded:true}));
+   layers.push(new deck.ColumnLayer({id:'d-goal',data:[{c:GOAL}],getPosition:d=>d.c,
+     radius:12,diskResolution:6,extruded:true,getElevation:130,getFillColor:[247,201,72,130]}));
+ }
+ deckOverlay.setProps({layers});
+}
+function mlBuildingLayerIds(){
+ try{
+   return map.getStyle().layers
+     .filter(l=>(l.type==='fill-extrusion'||/building/i.test(l.id))&&l.id!=='goal-beacon')
+     .map(l=>l.id);
+ }catch(e){return [];}
+}
+function setMlRouteVisible(v){
+ ['route-casing','route-line','walked-line'].forEach(id=>{
+   if(map.getLayer(id))map.setLayoutProperty(id,'visibility',v?'visible':'none');});
+}
+function setBuildingMode(m){
+ buildingMode=m;
+ if(!mapReady)return;
+ const showOsm=(m==='osm');
+ mlBuildingLayerIds().forEach(id=>map.setLayoutProperty(id,'visibility',showOsm?'visible':'none'));
+ if(map.getLayer('goal-beacon'))map.setLayoutProperty('goal-beacon','visibility',m==='plateau'?'none':'visible');
+ setMlRouteVisible(m!=='plateau');
+ updateDeckLayers();
+ const el=document.querySelector('#btnBldg .lbl');
+ if(el)el.textContent={plateau:'PLATEAU',osm:'OSM',off:'なし'}[m];
+}
+function initPlateau(){
+ if(!(window.deck&&deck.MapboxOverlay&&deck.Tile3DLayer)){plateauFailed=true;return;}
+ try{
+   const loader=(window.loaders&&window.loaders.Tiles3DLoader)||undefined;
+   plateauTileLayer=new deck.Tile3DLayer({
+     id:'plateau-bldg',
+     data:PLATEAU_URL,
+     loader,
+     opacity:1,
+     pickable:false,
+     onTileLoad:d=>{
+       // PLATEAUタイルを地表(z=0)へ接地：ジオイド高≒36.97m ＋ タイル内zmin中央値を差し引く
+       try{
+         const c=d.content, key=c.batchTableJson;
+         if(key&&key._zmin&&key._gml_id&&c.batchTableBinary){
+           const len=key._gml_id.length;
+           const dv=new DataView(c.batchTableBinary.buffer,key._zmin.byteOffset,len*8);
+           const z=[];for(let i=0;i<len;i++)z.push(dv.getFloat64(i*8,true));
+           z.sort((a,b)=>a-b);
+           c.cartographicOrigin.z-=36.9702+z[Math.floor(len/2)];
+         }else{c.cartographicOrigin.z-=47;}
+       }catch(e){try{d.content.cartographicOrigin.z-=47;}catch(_){}}
+       if(!plateauOn){
+         plateauOn=true;
+         if(!userTouchedMode)setBuildingMode('plateau');
+       }
+     },
+   });
+   deckOverlay=new deck.MapboxOverlay({interleaved:false,layers:[plateauTileLayer]});
+   map.addControl(deckOverlay);
+   setTimeout(()=>{
+     if(!plateauOn){plateauFailed=true;
+       if(buildingMode==='plateau')setBuildingMode('osm');
+       toast('PLATEAU 3D都市モデルを読み込めませんでした。OSM建物で続行します（通信環境をご確認ください）。');}
+   },18000);
+ }catch(e){plateauFailed=true;}
+}
+
+/* ---------- try real pedestrian route ---------- */
+/* 公開運用時：初回アクセス時にコンソールへ出る配列を下のBAKED_ROUTEに貼ると
+   以後ルーティングAPIを呼ばず実測ルートで動作します（推奨） */
+const BAKED_ROUTE=null;
+async function fetchPedestrianRoute(){
+ // 1) FOSSGIS Valhalla（歩行者コスト）
+ try{
+   const q={locations:[{lat:START[1],lon:START[0]},{lat:GOAL[1],lon:GOAL[0]}],
+            costing:'pedestrian',directions_options:{units:'kilometers'}};
+   const res=await fetch('https://valhalla1.openstreetmap.us/route?json='+encodeURIComponent(JSON.stringify(q)));
+   if(res.ok){
+     const j=await res.json();
+     const coords=decodePolyline6(j.trip.legs[0].shape);
+     if(coords.length>3)return coords;
+   }
+ }catch(e){}
+ // 2) FOSSGIS OSRM 徒歩プロファイル（osm.org本家サイトが使用するサーバ）
+ try{
+   const u='https://routing.openstreetmap.de/routed-foot/route/v1/driving/'
+     +START[0]+','+START[1]+';'+GOAL[0]+','+GOAL[1]+'?overview=full&geometries=geojson';
+   const res=await fetch(u);
+   if(res.ok){
+     const j=await res.json();
+     if(j.routes&&j.routes[0]&&j.routes[0].geometry.coordinates.length>3)
+       return j.routes[0].geometry.coordinates;
+   }
+ }catch(e){}
+ return null;
+}
+async function snapRoute(){
+ if(Array.isArray(BAKED_ROUTE)&&BAKED_ROUTE.length>3){
+   path=buildPath(BAKED_ROUTE);routeSnapped=true;refreshRouteLayers();
+   if(route)$('hRoute').textContent=route.short+'→5番出口（実測ルート）';
+   return;
+ }
+ const coords=await fetchPedestrianRoute();
+ if(coords){
+   path=buildPath(coords);routeSnapped=true;refreshRouteLayers();
+   if(route)$('hRoute').textContent=route.short+'→5番出口（実測ルート）';
+   console.log('★公開時はこの1行をBAKED_ROUTEに貼り付け（API呼び出し不要化）:\n'
+     +'const BAKED_ROUTE='+JSON.stringify(coords.map(c=>[+c[0].toFixed(6),+c[1].toFixed(6)]))+';');
+ }
+ /* いずれも失敗 → 内蔵の道なりルート（実測アンカー済み）で続行 */
+}
+
+/* ---------- map ---------- */
+function initMap(){
+ map=new maplibregl.Map({
+   container:'map',
+   style:'https://tiles.openfreemap.org/styles/liberty',
+   center:START, zoom:16.5, pitch:60, bearing:75, maxPitch:85,
+   attributionControl:{compact:true,customAttribution:'国土交通省 Project PLATEAU（CC BY 4.0）| FOSSGIS Valhalla'},
+   canvasContextAttributes:{antialias:true},
+ });
+ map.on('load',()=>{
+   mapReady=true;
+   try{map.setSky({'sky-color':'#1B2E5C','horizon-color':'#E8907A','fog-color':'#C7A7A0',
+     'sky-horizon-blend':0.6,'horizon-fog-blend':0.6,'fog-ground-blend':0.7});}catch(e){}
+   add3DBuildings();
+   addRouteLayers();
+   addGoalBeacon();
+   placeCollectibles();
+   initPlateau();
+ });
+ setTimeout(()=>{if(!mapReady)toast('地図タイルを読み込めません。ネット接続を確認するか、このHTMLをダウンロードしてブラウザで直接開いてください。');},9000);
+}
+function add3DBuildings(){
+ try{
+   const layers=map.getStyle().layers;
+   if(layers.some(l=>l.type==='fill-extrusion'))return; // libertyが既に3D建物を持つ場合
+   let labelId;for(const l of layers){if(l.type==='symbol'&&l.layout&&l.layout['text-field']){labelId=l.id;break;}}
+   map.addSource('ofm',{url:'https://tiles.openfreemap.org/planet',type:'vector'});
+   map.addLayer({id:'3d-buildings',source:'ofm','source-layer':'building',type:'fill-extrusion',minzoom:14.5,
+     filter:['!=',['get','hide_3d'],true],
+     paint:{
+      'fill-extrusion-color':['interpolate',['linear'],['coalesce',['get','render_height'],10],
+        0,'#DCD6C8',60,'#BFC7D6',200,'#93A9CB'],
+      'fill-extrusion-height':['coalesce',['get','render_height'],10],
+      'fill-extrusion-base':['coalesce',['get','render_min_height'],0],
+      'fill-extrusion-opacity':0.92}},labelId);
+ }catch(e){}
+}
+function routeGeoJSON(upto){
+ let coords=path.coords;
+ if(upto!=null){
+   coords=[];
+   for(let i=0;i<path.coords.length;i++){
+     if(path.cum[i]<=upto)coords.push(path.coords[i]);
+   }
+   coords.push(pointAt(path,upto));
+ }
+ return {type:'Feature',geometry:{type:'LineString',coordinates:coords}};
+}
+function addRouteLayers(){
+ map.addSource('route',{type:'geojson',data:routeGeoJSON()});
+ map.addSource('walked',{type:'geojson',data:routeGeoJSON(0)});
+ map.addLayer({id:'route-casing',source:'route',type:'line',
+   paint:{'line-color':'#111','line-width':10,'line-opacity':.85},
+   layout:{'line-cap':'round','line-join':'round'}});
+ map.addLayer({id:'route-line',source:'route',type:'line',
+   paint:{'line-color':'#F7C948','line-width':5,'line-dasharray':[1.4,1.2]},
+   layout:{'line-cap':'round','line-join':'round'}});
+ map.addLayer({id:'walked-line',source:'walked',type:'line',
+   paint:{'line-color':'#2E63D9','line-width':5},
+   layout:{'line-cap':'round','line-join':'round'}});
+}
+function refreshRouteLayers(){
+ if(!mapReady)return;
+ const s1=map.getSource('route'),s2=map.getSource('walked');
+ if(s1)s1.setData(routeGeoJSON());
+ if(s2)s2.setData(routeGeoJSON(Math.min(S,path.len)));
+ placeCollectibles();
+ updateDeckLayers();
+}
+function addGoalBeacon(){
+ const d=0.00012;
+ map.addSource('goalbox',{type:'geojson',data:{type:'Feature',geometry:{type:'Polygon',coordinates:[[
+   [GOAL[0]-d,GOAL[1]-d],[GOAL[0]+d,GOAL[1]-d],[GOAL[0]+d,GOAL[1]+d],[GOAL[0]-d,GOAL[1]+d],[GOAL[0]-d,GOAL[1]-d]]]}}});
+ map.addLayer({id:'goal-beacon',source:'goalbox',type:'fill-extrusion',
+   paint:{'fill-extrusion-color':'#F7C948','fill-extrusion-height':130,'fill-extrusion-opacity':0.5}});
+ const g=document.createElement('div');g.className='goalMk';g.textContent='🏢 T-CUBE 11・12F';
+ new maplibregl.Marker({element:g,anchor:'bottom'}).setLngLat(GOAL).addTo(map);
+}
+
+/* ---------- collectibles / checkpoints ---------- */
+function clearMarkers(arr){for(const it of arr)it.marker.remove();arr.length=0;}
+function placeCollectibles(){
+ if(!mapReady)return;
+ clearMarkers(ringItems);clearMarkers(cpItems);
+ // リング：24m間隔
+ for(let s=30;s<path.len-35;s+=24){
+   if(CHECKPOINTS.some(c=>Math.abs(c.f*path.len-s)<10))continue;
+   const el=document.createElement('div');el.className='ringMk';
+   const mk=new maplibregl.Marker({element:el}).setLngLat(pointAt(path,s)).addTo(map);
+   ringItems.push({s,marker:mk,el,got:false});
+ }
+ // チェックポイント看板
+ for(const c of CHECKPOINTS){
+   const el=document.createElement('div');el.className='cpMk';el.textContent='▶ '+c.label;
+   const mk=new maplibregl.Marker({element:el,anchor:'bottom',offset:[0,-6]})
+     .setLngLat(pointAt(path,c.f*path.len)).addTo(map);
+   cpItems.push({c,marker:mk,el,done:false});
+ }
+ setupSignals();
+}
+/* ---------- 信号（横断歩道） ---------- */
+let sigItems=[];
+function setupSignals(){
+ for(const it of sigItems)if(it.marker)it.marker.remove();
+ sigItems=[];
+ if(!mapReady)return;
+ for(const def of SIGNALS){
+   const pr=projectToPath(path,def.lngLat);
+   if(pr.d>45)continue; // ルートから離れた信号は対象外（別経路で迂回した場合など）
+   const el=document.createElement('div');el.className='sigMk red';
+   el.innerHTML='<div class="lamp"></div><div class="nm">🚥 '+def.name+'</div>';
+   const mk=new maplibregl.Marker({element:el,anchor:'bottom',offset:[0,-4]})
+     .setLngLat(pointAt(path,pr.s)).addTo(map);
+   sigItems.push({def,s:pr.s,marker:mk,el,state:'red',
+     phase:Math.random()*(def.red+def.green),crossed:false,waiting:false});
+ }
+ sigItems.sort((a,b)=>a.s-b.s);
+}
+function signalState(it,tNow){
+ const cyc=it.def.red+it.def.green;
+ const t=(tNow+it.phase)%cyc;
+ return t<it.def.red?{state:'red',remain:it.def.red-t}:{state:'green',remain:cyc-t};
+}
+function makePlayer(){
+ const el=document.createElement('div');el.className='playerMk';el.id='playerEl';
+ el.innerHTML=`<svg viewBox="0 0 46 56" xmlns="http://www.w3.org/2000/svg">
+  <path d="M23 40 Q10 46 6 54" stroke="#F04E4E" stroke-width="7" fill="none" stroke-linecap="round"/>
+  <circle cx="23" cy="24" r="16" fill="#2E63D9"/>
+  <circle cx="27" cy="27" r="9" fill="#F4E9CE"/>
+  <path d="M12 14 L2 10 L13 22 Z" fill="#2E63D9"/><path d="M10 24 L0 26 L12 32 Z" fill="#2E63D9"/>
+  <ellipse cx="29" cy="19" rx="5.5" ry="6.5" fill="#fff"/><circle cx="30.5" cy="19" r="2.6" fill="#111"/>
+  <ellipse cx="17" cy="44" rx="7" ry="4" fill="#FFD23F"/><ellipse cx="31" cy="46" rx="7" ry="4" fill="#FFD23F"/>
+ </svg>`;
+ playerMarker=new maplibregl.Marker({element:el,anchor:'center'}).setLngLat(START).addTo(map);
+}
+
+/* ---------- overlays ---------- */
+const $=id=>document.getElementById(id);
+function toast(msg){const t=$('toast');t.textContent=msg;t.classList.remove('hidden');
+ setTimeout(()=>t.classList.add('hidden'),8000);}
+function showBanner(title,sub){
+ const b=$('banner');b.querySelector('b').textContent='▶ '+title;b.querySelector('span').textContent=sub;
+ b.classList.add('show');sfx.sign();
+ clearTimeout(bannerTimer);bannerTimer=setTimeout(()=>b.classList.remove('show'),4200);
+}
+
+/* ---------- station intro ---------- */
+function playIntro(r,done){
+ mode='intro';$('intro').classList.remove('hidden');
+ $('inLine').textContent=r.name;
+ $('inTitle').textContent='六本木駅（'+r.short+'ホーム）';
+ $('inText').textContent=r.text;
+ const esc=$('inEsc');esc.innerHTML='';
+ for(let i=0;i<r.esc;i++){const d=document.createElement('div');d.className='escIcon';d.textContent='🛗';esc.appendChild(d);}
+ let depth=r.depth, step=0, cancelled=false;
+ const total=r.esc*1100+900;
+ const iv=setInterval(()=>{
+   step++;
+   const t=Math.min(1,step*100/total);
+   $('inDepth').textContent=Math.round(r.depth*(1-t))+'m';
+   const onCount=Math.floor(t*r.esc+0.0001);
+   [...esc.children].forEach((c,i)=>c.classList.toggle('on',i<onCount));
+   if(step*100>=total){finish();}
+ },100);
+ function finish(){if(cancelled)return;cancelled=true;clearInterval(iv);
+   $('inDepth').textContent='0m ─ 5番出口';
+   setTimeout(()=>{$('intro').classList.add('hidden');done();},600);}
+ $('inSkip').onclick=finish;
+}
+
+/* ---------- game flow ---------- */
+function startGame(rKey){
+ if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){}}
+ route=ROUTES[rKey];
+ $('title').classList.add('hidden');
+ $('hRoute').textContent=route.short+'→5番出口'+(routeSnapped?'（実測ルート）':'（近似ルート）');
+ playIntro(route,()=>{
+   const begin=()=>{
+     mode='walk';S=0;rings=0;elapsed=0;startT=performance.now();
+     ['hud','progWrap','ctrl','keyHint'].forEach(id=>$(id).classList.remove('hidden'));
+     refreshRouteLayers();
+     for(const it of sigItems){it.crossed=false;it.waiting=false;it.phase=Math.random()*(it.def.red+it.def.green);}
+     if(!playerMarker)makePlayer();
+     playerMarker.setLngLat(pointAt(path,0));
+     bearing=bearingAt(path,0);
+     map.jumpTo({center:pointAt(path,12),bearing,pitch:79,zoom:19.2});
+     showBanner('5番出口を出た！','六本木通りを溜池山王方面へ。「進む」長押し／↑キーで歩こう');
+   };
+   if(mapReady)begin();else map.once('load',begin);
+ });
+}
+function enterBuilding(){
+ mode='elev';
+ ['hud','progWrap','ctrl','keyHint'].forEach(id=>$(id).classList.add('hidden'));
+ $('banner').classList.remove('show');
+ $('elev').classList.remove('hidden');
+ sfx.ding();
+ const seq=[
+  {t:'1F エントランスホール',f:'1F',s:'吹き抜けのロビー。奥のエスカレーターへ',d:1600},
+  {t:'エスカレーターで2Fへ',f:'2F',s:'2Fがエレベーターホールだ',d:1600},
+  {t:'11・12Fに停まるエレベーターに乗車',f:'2F',s:'扉が閉まる…',d:1400},
+ ];
+ let i=0;
+ function next(){
+   if(i<seq.length){
+     const q=seq[i++];$('elTitle').textContent=q.t;$('floorNum').textContent=q.f;$('elText').textContent=q.s;
+     beep(700,0.08,'square',0.04);setTimeout(next,q.d);
+   }else ride();
+ }
+ function ride(){
+   let f=2;$('elTitle').textContent='上昇中…';$('elText').textContent='';
+   const iv=setInterval(()=>{
+     f++;$('floorNum').textContent=f+'F';beep(650+f*35,0.06,'square',0.03);
+     if(f>=11){clearInterval(iv);sfx.goal();
+       $('elTitle').textContent='🔔 ポーン';$('floorNum').textContent='11・12F';
+       $('elText').textContent='六本木ティーキューブ 11・12階に到着！';
+       setTimeout(showClear,1800);}
+   },420);
+ }
+ next();
+}
+
+/* ---------- clear & quiz ---------- */
+const RECAP_COMMON=[
+ '六本木駅の【5番出口】から地上へ',
+ '六本木通りの南側歩道を【溜池山王方面】へ直進（下り坂・約600m / 徒歩約7分）',
+ '首都高3号の高架下を進み、【六本木三丁目交差点】の信号を渡って直進',
+ '右手に六本木グランドタワー（テレビ東京）→ 手前の横断歩道を渡る',
+ '六本木一丁目駅の並び、ガラスの高層ビルが【六本木ティーキューブ】（六本木3-1-1）',
+ '1Fエントランス → 館内エスカレーターで【2F】へ',
+ '2Fエレベーターホールから【11・12F】へ',
+];
+const QUIZ=[
+ {q:'Q1. 六本木駅では何番出口から出る？',opts:['3番出口','5番出口','7番出口'],ans:1},
+ {q:'Q2. 出口を出たら六本木通りをどっちへ？',opts:['渋谷方面（上り坂）','溜池山王方面（下り坂）','外苑東通りへ曲がる'],ans:1},
+ {q:'Q3. 11・12Fへのエレベーターは何階から乗る？',opts:['1階からそのまま','2階のエレベーターホール','地下1階'],ans:1},
+];
+let quizIdx=0;
+function showClear(){
+ mode='clear';
+ $('elev').classList.add('hidden');
+ $('stRings').textContent=rings;
+ $('stTime').textContent=elapsed.toFixed(1)+'s';
+ $('stDist').textContent=Math.round(path.len)+'m';
+ $('recapRoute').textContent=route.name+(routeSnapped?'・実測':'・近似');
+ const steps=[route.key==='oedo'
+   ?'大江戸線ホーム（地下約32m）から長いエスカレーターを乗り継いで改札へ'
+   :'日比谷線ホームから改札へ', ...RECAP_COMMON];
+ $('recapSteps').innerHTML=steps.map((s,i)=>
+   `<div class="step"><div class="no">${i+1}</div><div>${s}</div></div>`).join('');
+ quizIdx=0;renderQuiz();
+ $('clear').classList.remove('hidden');$('clear').scrollTop=0;
+}
+function renderQuiz(){
+ const p=$('quizPanel');
+ if(quizIdx>=QUIZ.length){p.innerHTML='<h2>▍定着クイズ</h2><div class="quizQ">全問クリア！もう現地で迷わない 🎉</div>';return;}
+ const q=QUIZ[quizIdx];
+ p.innerHTML=`<h2>▍定着クイズ ${quizIdx+1} / ${QUIZ.length}</h2><div class="quizQ"></div><div class="quizOpts"></div>`;
+ p.querySelector('.quizQ').textContent=q.q;
+ const box=p.querySelector('.quizOpts');
+ q.opts.forEach((t,i)=>{
+   const b=document.createElement('button');b.textContent=t;
+   b.onclick=()=>{
+     if(i===q.ans){b.classList.add('correct');sfx.sign();setTimeout(()=>{quizIdx++;renderQuiz();},650);}
+     else{b.classList.add('wrong');}
+   };
+   box.appendChild(b);
+ });
+}
+
+/* ---------- input ---------- */
+const keys={};
+window.addEventListener('keydown',e=>{
+ if(e.code==='ArrowUp'||e.code==='KeyW'){keys.fwd=true;e.preventDefault();}
+ if(e.code==='ShiftLeft'||e.code==='ShiftRight')keys.dash=true;
+ if(e.code==='KeyB')toggleBird();
+});
+window.addEventListener('keyup',e=>{
+ if(e.code==='ArrowUp'||e.code==='KeyW')keys.fwd=false;
+ if(e.code==='ShiftLeft'||e.code==='ShiftRight')keys.dash=false;
+});
+function holdBtn(el,on,off){
+ const start=e=>{e.preventDefault();el.classList.add('hold');on();};
+ const end=()=>{el.classList.remove('hold');off();};
+ el.addEventListener('pointerdown',start);
+ el.addEventListener('pointerup',end);el.addEventListener('pointerleave',end);el.addEventListener('pointercancel',end);
+}
+holdBtn($('btnWalk'),()=>keys.btnFwd=true,()=>keys.btnFwd=false);
+holdBtn($('btnDash'),()=>{keys.btnFwd=true;keys.btnDash=true;},()=>{keys.btnFwd=false;keys.btnDash=false;});
+$('btnBird').addEventListener('click',toggleBird);
+$('btnBldg').addEventListener('click',()=>{
+ userTouchedMode=true;
+ const order=plateauFailed?['osm','off']:['plateau','osm','off'];
+ let i=order.indexOf(buildingMode);if(i<0)i=0;
+ setBuildingMode(order[(i+1)%order.length]);
+});
+function toggleBird(){
+ if(mode!=='walk')return;
+ birdView=!birdView;
+ if(birdView){
+   const mid=pointAt(path,path.len/2);
+   map.easeTo({center:mid,zoom:15.6,pitch:35,bearing:bearingAt(path,path.len/2),duration:800});
+ }else{
+   map.easeTo({center:pointAt(path,S+12),zoom:19.2,pitch:79,bearing:bearingAt(path,S),duration:800});
+ }
+}
+$('btnHibiya').onclick=()=>startGame('hibiya');
+$('btnOedo').onclick=()=>startGame('oedo');
+$('btnRetry').onclick=()=>{$('clear').classList.add('hidden');startGame(route.key);};
+$('btnTitle').onclick=()=>{$('clear').classList.add('hidden');$('title').classList.remove('hidden');mode='title';};
+
+/* ---------- main loop ---------- */
+let last=performance.now();
+function frame(now){
+ const dt=Math.min(0.05,(now-last)/1000);last=now;
+ if(mode==='walk'&&mapReady){
+   elapsed=(performance.now()-startT)/1000;
+   walking=!!(keys.fwd||keys.btnFwd);
+   dashing=!!(keys.dash||keys.btnDash);
+   const el=$('playerEl');if(el)el.classList.toggle('dash',walking&&dashing);
+   // 信号の灯火更新
+   const tNow=performance.now()/1000;
+   for(const it of sigItems){
+     const st=signalState(it,tNow);
+     if(st.state!==it.state){
+       it.state=st.state;
+       it.el.classList.toggle('red',st.state==='red');
+       it.el.classList.toggle('green',st.state==='green');
+       if(st.state==='green'&&it.waiting){
+         it.waiting=false;it.crossed=true;
+         showBanner('青になった！','左右を確認して渡ろう');sfx.sign();
+       }
+     }
+   }
+   let blockedBy=null;
+   if(walking){
+     if(birdView){birdView=false;}
+     const v=dashing?22:8; // m/s（ゲーム速度）
+     let newS=S+v*dt;
+     // 赤信号なら停止線でクランプ
+     for(const it of sigItems){
+       const stop=it.s-2.5;
+       if(!it.crossed&&S<=stop+0.01&&newS>stop){
+         const st=signalState(it,tNow);
+         if(st.state==='red'){newS=stop;blockedBy={it,st};it.waiting=true;}
+         else{it.crossed=true;sfx.ring();}
+         break;
+       }
+     }
+     S=newS;
+     stepAcc+=v*dt;if(stepAcc>4){stepAcc=0;if(!blockedBy)sfx.step();}
+     // カメラ追従
+     bearing=lerpAngle(bearing,bearingAt(path,S),Math.min(1,dt*3.2));
+     map.jumpTo({center:pointAt(path,S+14),bearing,pitch:79,zoom:dashing?18.9:19.2});
+     // 歩いた線
+     const w=map.getSource('walked');if(w)w.setData(routeGeoJSON(Math.min(S,path.len)));
+     if(buildingMode==='plateau'&&now-lastDeckUpdate>140){lastDeckUpdate=now;updateDeckLayers();}
+   }else{
+     // 停止線で待機中に前進していなくても待機表示は維持
+     for(const it of sigItems){
+       if(it.waiting&&it.state==='red')blockedBy={it,st:signalState(it,tNow)};
+     }
+   }
+   const sw=$('sigWait');
+   if(blockedBy){
+     sw.classList.remove('hidden');
+     sw.textContent='🚥 赤信号 ─ '+blockedBy.it.def.name+'　あと'+Math.ceil(blockedBy.st.remain)+'秒';
+   }else sw.classList.add('hidden');
+   if(playerMarker)playerMarker.setLngLat(pointAt(path,Math.min(S,path.len)));
+   // リング
+   for(const r of ringItems){
+     if(!r.got&&Math.abs(r.s-S)<7){r.got=true;rings++;sfx.ring();r.el.classList.add('got');
+       setTimeout(()=>r.el.style.display='none',380);}
+   }
+   // チェックポイント
+   for(const it of cpItems){
+     if(!it.done&&S>=it.c.f*path.len){it.done=true;it.el.classList.add('done');showBanner(it.c.title,it.c.sub);}
+   }
+   // HUD
+   $('hRings').textContent=rings;
+   $('hTime').textContent=elapsed.toFixed(1)+'s';
+   $('hDist').textContent=Math.max(0,Math.round(path.len-S));
+   $('progFill').style.width=Math.min(100,S/path.len*100)+'%';
+   // ゴール
+   if(S>=path.len-2)enterBuilding();
+ }
+ requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+/* ---------- boot ---------- */
+initMap();
+snapRoute();
+</script>
+</body>
+</html>

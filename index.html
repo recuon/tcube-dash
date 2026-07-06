@@ -129,6 +129,7 @@ kbd{background:#2a2e5c;border-radius:4px;padding:2px 7px;border:1px solid #4a4f8
   <div id="progBar"><div id="progFill"></div></div>
 </div>
 <div id="ctrl" class="hidden">
+  <button class="cbtn small" id="btnPhoto"><span class="ico">🛰</span><span class="lbl">写真</span></button>
   <button class="cbtn small" id="btnBldg"><span class="ico">🏙</span><span class="lbl">建物</span></button>
   <button class="cbtn small" id="btnBird"><span class="ico">🗺</span>俯瞰</button>
   <button class="cbtn" id="btnDash"><span class="ico">⚡</span>ダッシュ</button>
@@ -148,9 +149,12 @@ kbd{background:#2a2e5c;border-radius:4px;padding:2px 7px;border:1px solid #4a4f8
       <span class="desc">地下約32mの深部から<br>エスカレーター3連 → 5番出口</span></button>
   </div>
   <div class="howto"><kbd>↑</kbd>/<kbd>W</kbd> または「進む」長押しで前進、<kbd>Shift</kbd>/「ダッシュ」で加速。<br>リングを拾いつつ、黄色い看板の道案内どおりにゴールを目指せ。</div>
-  <div class="note3d">地図：© OpenStreetMap contributors（OpenFreeMap / MapLibre GL）<br>
-  建物3D：<b>国土交通省 Project PLATEAU</b> 3D都市モデル・港区（CC BY 4.0）を3D Tilesストリーミングで実寸表示。読み込めない環境ではOSM建物に自動フォールバック（🏙ボタンで切替可）。<br>
-  歩行ルート：OSMベースの経路探索（FOSSGIS Valhalla）で実際の歩道に沿って生成。オフライン時は近似ルート。<br>※ 通信必須。表示されない場合はファイルをダウンロードしてブラウザで直接開いてください。</div>
+  <div class="note3d">地図：© OpenStreetMap contributors（OpenFreeMap / MapLibre GL）／地表写真：地理院タイル<br>
+  建物3D：<b>国土交通省 Project PLATEAU</b> 3D都市モデル・港区（CC BY 4.0）フル解像度テクスチャ版を3D Tilesストリーミング表示。🛰ボタンで航空写真地表、🏙ボタンで建物切替。<br>
+  歩行ルート：OSMベースの歩行者経路探索（Valhalla → OSRM徒歩の2段構え）＋信号で停止する歩行者ルール付き。<br>※ 通信必須。表示されない場合はダウンロードしてブラウザで直接開いてください。</div>
+  <input id="gkey" placeholder="Google Maps Platform APIキー（任意：本物の写実3Dタイルで歩く・実験的）"
+    style="width:min(520px,88vw);padding:10px 12px;border-radius:8px;border:2px solid #4a4f8a;background:#1E2148;color:#fff;font-family:inherit;font-size:12px;">
+
 </div>
 
 <!-- STATION INTRO -->
@@ -187,6 +191,7 @@ kbd{background:#2a2e5c;border-radius:4px;padding:2px 7px;border:1px solid #4a4f8
 </div>
 
 <div id="toast" class="hidden"></div>
+<div id="gattr" class="hidden" style="position:fixed;left:10px;bottom:64px;z-index:31;background:rgba(255,255,255,.9);color:#333;font-size:10px;padding:3px 8px;border-radius:5px;">© Google ─ Photorealistic 3D Tiles</div>
 
 <script>
 "use strict";
@@ -300,10 +305,19 @@ let playerMarker=null, ringItems=[], cpItems=[], banners=[], bannerTimer=null;
 let stepAcc=0;
 
 /* ---------- PLATEAU (国土交通省 3D都市モデル・港区 / CC BY 4.0) ---------- */
-const PLATEAU_URL='https://plateau.geospatial.jp/main/data/3d-tiles/bldg/13100_tokyo/13103_minato-ku/low_resolution/tileset.json';
+const PARAMS=new URLSearchParams(location.search);
+const PLATEAU_URL=(PARAMS.get('lod')==='low')
+ ?'https://plateau.geospatial.jp/main/data/3d-tiles/bldg/13100_tokyo/13103_minato-ku/low_resolution/tileset.json'
+ :'https://plateau.geospatial.jp/main/data/3d-tiles/bldg/13100_tokyo/13103_minato-ku/texture/tileset.json';
 let deckOverlay=null, plateauTileLayer=null, plateauOn=false, plateauFailed=false;
-let buildingMode='osm'; // 'plateau'|'osm'|'off' ─ PLATEAU読込成功時に自動でplateauへ
+let buildingMode='osm'; // 'photoreal'|'plateau'|'osm'|'off'
 let userTouchedMode=false, lastDeckUpdate=0;
+/* Google Photorealistic 3D Tiles（写実フォトグラメトリ・要APIキー） */
+let googleKey=(PARAMS.get('g3d')||'').trim();
+const GOOGLE_Z_OFFSET=parseFloat(PARAMS.get('g3dz')||'-67'); // 楕円体高→地表面の概算補正[m]
+let googleTileLayer=null, googleOn=false, googleFailed=false;
+/* 地理院 航空写真の地表（キー不要） */
+let groundPhoto=true;
 
 function coordsUpto(upto){
  const out=[];
@@ -314,17 +328,20 @@ function coordsUpto(upto){
 function updateDeckLayers(){
  if(!deckOverlay)return;
  const layers=[];
- if(buildingMode==='plateau'){
-   if(plateauTileLayer)layers.push(plateauTileLayer);
-   // PLATEAUは別キャンバス描画のため、ルート線もdeck側に持たせて建物との前後関係を正しくする
-   layers.push(new deck.PathLayer({id:'d-route-casing',data:[{p:path.coords}],getPath:d=>d.p,
-     getColor:[17,17,20,230],getWidth:4.6,widthUnits:'meters',widthMinPixels:6,capRounded:true,jointRounded:true}));
-   layers.push(new deck.PathLayer({id:'d-route',data:[{p:path.coords}],getPath:d=>d.p,
-     getColor:[247,201,72,255],getWidth:2.6,widthUnits:'meters',widthMinPixels:3.5,capRounded:true,jointRounded:true}));
-   layers.push(new deck.PathLayer({id:'d-walked',data:[{p:coordsUpto(S)}],getPath:d=>d.p,
-     getColor:[46,99,217,255],getWidth:2.9,widthUnits:'meters',widthMinPixels:4,capRounded:true,jointRounded:true}));
-   layers.push(new deck.ColumnLayer({id:'d-goal',data:[{c:GOAL}],getPosition:d=>d.c,
-     radius:12,diskResolution:6,extruded:true,getElevation:130,getFillColor:[247,201,72,130]}));
+ const deckMode=(buildingMode==='plateau'||buildingMode==='photoreal');
+ if(buildingMode==='photoreal'&&googleTileLayer)layers.push(googleTileLayer);
+ if(buildingMode==='plateau'&&plateauTileLayer)layers.push(plateauTileLayer);
+ if(deckMode){
+   // 写実メッシュは地形ごと描画されるため、経路線は深度テスト無効で常に見えるように
+   const noDepth=buildingMode==='photoreal'?{parameters:{depthTest:false}}:{};
+   layers.push(new deck.PathLayer(Object.assign({id:'d-route-casing',data:[{p:path.coords}],getPath:d=>d.p,
+     getColor:[17,17,20,230],getWidth:4.6,widthUnits:'meters',widthMinPixels:6,capRounded:true,jointRounded:true},noDepth)));
+   layers.push(new deck.PathLayer(Object.assign({id:'d-route',data:[{p:path.coords}],getPath:d=>d.p,
+     getColor:[247,201,72,255],getWidth:2.6,widthUnits:'meters',widthMinPixels:3.5,capRounded:true,jointRounded:true},noDepth)));
+   layers.push(new deck.PathLayer(Object.assign({id:'d-walked',data:[{p:coordsUpto(S)}],getPath:d=>d.p,
+     getColor:[46,99,217,255],getWidth:2.9,widthUnits:'meters',widthMinPixels:4,capRounded:true,jointRounded:true},noDepth)));
+   layers.push(new deck.ColumnLayer(Object.assign({id:'d-goal',data:[{c:GOAL}],getPosition:d=>d.c,
+     radius:12,diskResolution:6,extruded:true,getElevation:130,getFillColor:[247,201,72,130]},noDepth)));
  }
  deckOverlay.setProps({layers});
 }
@@ -344,11 +361,58 @@ function setBuildingMode(m){
  if(!mapReady)return;
  const showOsm=(m==='osm');
  mlBuildingLayerIds().forEach(id=>map.setLayoutProperty(id,'visibility',showOsm?'visible':'none'));
- if(map.getLayer('goal-beacon'))map.setLayoutProperty('goal-beacon','visibility',m==='plateau'?'none':'visible');
- setMlRouteVisible(m!=='plateau');
+ if(map.getLayer('goal-beacon'))map.setLayoutProperty('goal-beacon','visibility',
+   (m==='plateau'||m==='photoreal')?'none':'visible');
+ setMlRouteVisible(m!=='plateau'&&m!=='photoreal');
+ if(m==='photoreal'&&!googleTileLayer)initGoogle();
+ applyGroundPhoto();
+ const ga=$('gattr');if(ga)ga.classList.toggle('hidden',m!=='photoreal');
  updateDeckLayers();
  const el=document.querySelector('#btnBldg .lbl');
- if(el)el.textContent={plateau:'PLATEAU',osm:'OSM',off:'なし'}[m];
+ if(el)el.textContent={photoreal:'Google3D',plateau:'PLATEAU',osm:'OSM',off:'なし'}[m];
+}
+/* ---------- Google Photorealistic 3D Tiles（実験的・要APIキー） ---------- */
+function initGoogle(){
+ if(!googleKey||googleTileLayer||!(window.deck&&deck.Tile3DLayer))return;
+ try{
+   const loader=(window.loaders&&window.loaders.Tiles3DLoader)||undefined;
+   googleTileLayer=new deck.Tile3DLayer({
+     id:'google-3dtiles',
+     data:'https://tile.googleapis.com/v1/3dtiles/root.json?key='+encodeURIComponent(googleKey),
+     loader,opacity:1,pickable:false,
+     onTileLoad:d=>{
+       try{d.content.cartographicOrigin.z+=GOOGLE_Z_OFFSET;}catch(e){}
+       if(!googleOn){googleOn=true;}
+     },
+   });
+   setTimeout(()=>{
+     if(!googleOn&&buildingMode==='photoreal'){googleFailed=true;
+       toast('Google写実3Dタイルを読み込めません（キー・課金設定・リファラ制限を確認）。PLATEAUに切り替えます。');
+       setBuildingMode(plateauFailed?'osm':'plateau');}
+   },20000);
+ }catch(e){googleFailed=true;}
+}
+/* ---------- 地理院タイル 航空写真の地表（キー不要） ---------- */
+function firstSymbolLayerId(){
+ try{const l=map.getStyle().layers.find(l=>l.type==='symbol');return l?l.id:undefined;}catch(e){return undefined;}
+}
+function ensurePhotoLayer(){
+ if(map.getSource('gsiphoto'))return;
+ map.addSource('gsiphoto',{type:'raster',tileSize:256,maxzoom:18,
+   tiles:['https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg'],
+   attribution:'地理院タイル（全国最新写真）'});
+ const before=map.getLayer('3d-buildings')?'3d-buildings':firstSymbolLayerId();
+ map.addLayer({id:'photo-ground',type:'raster',source:'gsiphoto',
+   paint:{'raster-opacity':1,'raster-saturation':-0.05}},before);
+}
+function applyGroundPhoto(){
+ if(!mapReady)return;
+ ensurePhotoLayer();
+ // Google写実モードは地形ごとメッシュが被さるため写真地表は不要
+ const v=groundPhoto&&buildingMode!=='photoreal';
+ map.setLayoutProperty('photo-ground','visibility',v?'visible':'none');
+ const el=document.querySelector('#btnPhoto .lbl');
+ if(el)el.textContent=groundPhoto?'写真':'地図';
 }
 function initPlateau(){
  if(!(window.deck&&deck.MapboxOverlay&&deck.Tile3DLayer)){plateauFailed=true;return;}
@@ -374,7 +438,7 @@ function initPlateau(){
        }catch(e){try{d.content.cartographicOrigin.z-=47;}catch(_){}}
        if(!plateauOn){
          plateauOn=true;
-         if(!userTouchedMode)setBuildingMode('plateau');
+         if(!userTouchedMode&&buildingMode==='osm')setBuildingMode('plateau');
        }
      },
    });
@@ -451,6 +515,7 @@ function initMap(){
    addGoalBeacon();
    placeCollectibles();
    initPlateau();
+   applyGroundPhoto();
  });
  setTimeout(()=>{if(!mapReady)toast('地図タイルを読み込めません。ネット接続を確認するか、このHTMLをダウンロードしてブラウザで直接開いてください。');},9000);
 }
@@ -606,6 +671,7 @@ function playIntro(r,done){
 /* ---------- game flow ---------- */
 function startGame(rKey){
  if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){}}
+ const gk=$('gkey');if(gk&&gk.value.trim())googleKey=gk.value.trim();
  route=ROUTES[rKey];
  $('title').classList.add('hidden');
  $('hRoute').textContent=route.short+'→5番出口'+(routeSnapped?'（実測ルート）':'（近似ルート）');
@@ -618,7 +684,8 @@ function startGame(rKey){
      if(!playerMarker)makePlayer();
      playerMarker.setLngLat(pointAt(path,0));
      bearing=bearingAt(path,0);
-     map.jumpTo({center:pointAt(path,12),bearing,pitch:79,zoom:19.2});
+     if(googleKey&&!googleFailed&&buildingMode!=='photoreal')setBuildingMode('photoreal');
+     map.jumpTo({center:pointAt(path,12),bearing,pitch:buildingMode==='photoreal'?68:79,zoom:buildingMode==='photoreal'?18.4:19.2});
      showBanner('5番出口を出た！','六本木通りを溜池山王方面へ。「進む」長押し／↑キーで歩こう');
    };
    if(mapReady)begin();else map.once('load',begin);
@@ -725,10 +792,14 @@ holdBtn($('btnDash'),()=>{keys.btnFwd=true;keys.btnDash=true;},()=>{keys.btnFwd=
 $('btnBird').addEventListener('click',toggleBird);
 $('btnBldg').addEventListener('click',()=>{
  userTouchedMode=true;
- const order=plateauFailed?['osm','off']:['plateau','osm','off'];
+ const order=[
+   ...((googleKey&&!googleFailed)?['photoreal']:[]),
+   ...(plateauFailed?[]:['plateau']),
+   'osm','off'];
  let i=order.indexOf(buildingMode);if(i<0)i=0;
  setBuildingMode(order[(i+1)%order.length]);
 });
+$('btnPhoto').addEventListener('click',()=>{groundPhoto=!groundPhoto;applyGroundPhoto();});
 function toggleBird(){
  if(mode!=='walk')return;
  birdView=!birdView;
@@ -786,10 +857,12 @@ function frame(now){
      stepAcc+=v*dt;if(stepAcc>4){stepAcc=0;if(!blockedBy)sfx.step();}
      // カメラ追従
      bearing=lerpAngle(bearing,bearingAt(path,S),Math.min(1,dt*3.2));
-     map.jumpTo({center:pointAt(path,S+14),bearing,pitch:79,zoom:dashing?18.9:19.2});
+     const pr=buildingMode==='photoreal';
+     map.jumpTo({center:pointAt(path,S+14),bearing,
+       pitch:pr?68:79,zoom:pr?(dashing?18.1:18.4):(dashing?18.9:19.2)});
      // 歩いた線
      const w=map.getSource('walked');if(w)w.setData(routeGeoJSON(Math.min(S,path.len)));
-     if(buildingMode==='plateau'&&now-lastDeckUpdate>140){lastDeckUpdate=now;updateDeckLayers();}
+     if((buildingMode==='plateau'||buildingMode==='photoreal')&&now-lastDeckUpdate>140){lastDeckUpdate=now;updateDeckLayers();}
    }else{
      // 停止線で待機中に前進していなくても待機表示は維持
      for(const it of sigItems){

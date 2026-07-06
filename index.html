@@ -151,6 +151,7 @@ kbd{background:#2a2e5c;border-radius:4px;padding:2px 7px;border:1px solid #4a4f8
   <div id="progBar"><div id="progFill"></div></div>
 </div>
 <div id="ctrl" class="hidden">
+  <button class="cbtn small" id="btnView"><span class="ico">👁</span><span class="lbl">TPS</span></button>
   <button class="cbtn small" id="btnPhoto"><span class="ico">🛰</span><span class="lbl">写真</span></button>
   <button class="cbtn small" id="btnBldg"><span class="ico">🏙</span><span class="lbl">建物</span></button>
   <button class="cbtn small" id="btnBird"><span class="ico">🗺</span>俯瞰</button>
@@ -158,7 +159,7 @@ kbd{background:#2a2e5c;border-radius:4px;padding:2px 7px;border:1px solid #4a4f8
   <button class="cbtn" id="btnDash"><span class="ico">⚡</span>ダッシュ</button>
   <button class="cbtn" id="btnWalk"><span class="ico">▲</span>進む</button>
 </div>
-<div id="keyHint" class="hidden">PC：<kbd>↑</kbd>/<kbd>W</kbd> 進む　<kbd>Shift</kbd> ダッシュ　<kbd>Space</kbd> ジャンプ<br>障害物はジャンプで回避（+50）。赤信号は止まれ。ギリギリ横断で+300</div>
+<div id="keyHint" class="hidden">PC：<kbd>↑</kbd>/<kbd>W</kbd> 進む　<kbd>Shift</kbd> ダッシュ　<kbd>Space</kbd> ジャンプ　<kbd>V</kbd> 視点<br>障害物はジャンプで回避（+50）。赤信号は止まれ。ギリギリ横断で+300</div>
 
 <!-- TITLE -->
 <div id="title" class="screen">
@@ -740,7 +741,8 @@ function startGame(rKey){
      setupGhost();
      bearing=bearingAt(path,0);
      if(googleKey&&!googleFailed&&buildingMode!=='photoreal')setBuildingMode('photoreal');
-     map.jumpTo({center:pointAt(path,12),bearing,pitch:buildingMode==='photoreal'?68:79,zoom:buildingMode==='photoreal'?18.4:19.2});
+     setViewMode(viewMode);
+     map.jumpTo(camParams());
      showBanner('5番出口を出た！','六本木通りを溜池山王方面へ。「進む」長押し／↑キーで歩こう');
    };
    if(mapReady)begin();else map.once('load',begin);
@@ -884,6 +886,7 @@ window.addEventListener('keydown',e=>{
  if(e.code==='ArrowUp'||e.code==='KeyW'){keys.fwd=true;e.preventDefault();}
  if(e.code==='ShiftLeft'||e.code==='ShiftRight')keys.dash=true;
  if(e.code==='Space'){e.preventDefault();tryJump();}
+ if(e.code==='KeyV')setViewMode(viewMode==='fp'?'tp':'fp');
  if(e.code==='KeyB')toggleBird();
 });
 window.addEventListener('keyup',e=>{
@@ -927,9 +930,31 @@ function toggleBird(){
    const mid=pointAt(path,path.len/2);
    map.easeTo({center:mid,zoom:15.6,pitch:35,bearing:bearingAt(path,path.len/2),duration:800});
  }else{
-   map.easeTo({center:pointAt(path,S+12),zoom:19.2,pitch:79,bearing:bearingAt(path,S),duration:800});
+   map.easeTo(Object.assign({},camParams(),{duration:800}));
  }
 }
+/* ---------- 視点（TPS/FPS） ---------- */
+let viewMode='tp';
+function camParams(){
+ const pr=buildingMode==='photoreal';
+ const bob=jumpT>0?Math.sin(Math.PI*Math.min(1,jumpT/JUMP_DUR))*2.2:0;
+ if(viewMode==='fp'){
+   return {center:pointAt(path,S+24),bearing,
+     pitch:(pr?72:83)-bob,
+     zoom:pr?(dashing?18.6:18.9):(dashing?19.6:19.9)};
+ }
+ return {center:pointAt(path,S+14),bearing,
+   pitch:(pr?68:79)-bob*0.5,
+   zoom:pr?(dashing?18.1:18.4):(dashing?18.9:19.2)};
+}
+function setViewMode(v){
+ viewMode=v;
+ const el=document.querySelector('#btnView .lbl');
+ if(el)el.textContent=v==='fp'?'FPS':'TPS';
+ if(playerMarker)playerMarker.getElement().style.opacity=(v==='fp')?'0':'1';
+ if(mode==='walk'&&!birdView&&mapReady)map.easeTo(Object.assign({},camParams(),{duration:500}));
+}
+$('btnView').addEventListener('click',()=>setViewMode(viewMode==='fp'?'tp':'fp'));
 $('btnHibiya').onclick=()=>startGame('hibiya');
 $('btnOedo').onclick=()=>startGame('oedo');
 $('btnRetry').onclick=()=>{$('clear').classList.add('hidden');startGame(route.key);};
@@ -1007,9 +1032,7 @@ function frame(now){
      }
      // カメラ追従
      bearing=lerpAngle(bearing,bearingAt(path,S),Math.min(1,dt*3.2));
-     const pr=buildingMode==='photoreal';
-     map.jumpTo({center:pointAt(path,S+14),bearing,
-       pitch:pr?68:79,zoom:pr?(dashing?18.1:18.4):(dashing?18.9:19.2)});
+     map.jumpTo(camParams());
      // 歩いた線（0.2秒スロットリング）
      if(now-lastWalk>200){lastWalk=now;
        const w=map.getSource('walked');if(w)w.setData(routeGeoJSON(Math.min(S,path.len)));}

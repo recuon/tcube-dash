@@ -140,6 +140,7 @@ kbd{background:#2a2e5c;border-radius:4px;padding:2px 7px;border:1px solid #4a4f8
   <div class="pill">SCORE <span id="hScore" style="color:var(--sign)">0</span></div>
   <div class="pill">⏱ <span id="hTime">0.0s</span></div>
   <div class="pill">👻 <span id="hBest">--</span></div>
+  <div class="pill" id="hGps" style="display:none">📍 --</div>
   <div class="pill">🏢 あと <span id="hDist">---</span> m</div>
   <div class="pill" id="hRoute" style="font-size:11.5px;"></div>
 </div>
@@ -177,6 +178,10 @@ kbd{background:#2a2e5c;border-radius:4px;padding:2px 7px;border:1px solid #4a4f8
     <button class="segBtn sel" data-q="light">軽量</button>
     <button class="segBtn" data-q="std">標準</button>
     <button class="segBtn" data-q="high">高精細</button>
+  </div>
+  <div class="segRow">
+    <button class="segBtn" id="btnGps">📍 現地GPSモード：OFF</button>
+    <span style="font-size:11px;color:#8f94b8;align-self:center;">実際に六本木を歩いて追随（要HTTPS・位置情報許可）</span>
   </div>
   <div class="howto"><kbd>↑</kbd>/<kbd>W</kbd> または「進む」長押しで前進、<kbd>Shift</kbd>/「ダッシュ」で加速。<br>リングを拾いつつ、黄色い看板の道案内どおりにゴールを目指せ。</div>
   <div class="note3d">地図：© OpenStreetMap contributors（OpenFreeMap / MapLibre GL）／地表写真：地理院タイル<br>
@@ -343,6 +348,8 @@ let jumpT=0; const JUMP_DUR=0.62;
 let obstacles=[]; const OB_EMO=['🚧','🧳','🐦','📱','🛴'];
 let bestRun=null, curSamples=[], lastSample=0, ghostMarker=null, bestUpdated=false, ghostIdx=0;
 let lastWin=0, lastWalk=0;
+/* GPS追随モード */
+let gpsWant=false, gpsMode=false, gpsWatch=null, gpsTargetS=0, gpsFix=null, gpsOffRoute=0;
 
 /* ---------- PLATEAU (国土交通省 3D都市モデル・港区 / CC BY 4.0) ---------- */
 const PARAMS=new URLSearchParams(location.search);
@@ -722,6 +729,12 @@ function playIntro(r,done){
 function startGame(rKey){
  if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){}}
  const gk=$('gkey');if(gk&&gk.value.trim())googleKey=gk.value.trim();
+ gpsMode=false;
+ if(gpsWant){
+   if(location.protocol==='file:')toast('GPSモードはHTTPSでのみ動作します（GitHub Pages版で使ってください）。手動モードで開始します。');
+   else if(!('geolocation' in navigator))toast('この環境は位置情報APIに未対応です。手動モードで開始します。');
+   else gpsMode=true;
+ }
  initMap();
  route=ROUTES[rKey];
  $('title').classList.add('hidden');
@@ -734,7 +747,14 @@ function startGame(rKey){
      ['hud','progWrap','ctrl','keyHint'].forEach(id=>$(id).classList.remove('hidden'));
      refreshRouteLayers();
      totalRingCount=ringItems.length;
-     genObstacles();
+     if(gpsMode){obstacles.forEach(o=>o.added&&o.marker.remove());obstacles=[];}
+     else genObstacles();
+     for(const it of sigItems)it.gpsNote=false;
+     setCtrlForMode();
+     if(gpsMode){
+       startGPS();gpsTargetS=0;
+       showBanner('📍 現地GPSモード','実物の信号と周囲の安全が最優先。画面は見すぎない！');
+     }
      for(const it of sigItems){it.crossed=false;it.waiting=false;it.phase=Math.random()*(it.def.red+it.def.green);}
      if(!playerMarker)makePlayer();
      playerMarker.setLngLat(pointAt(path,0));
@@ -765,6 +785,30 @@ function genObstacles(){
  }
  obstacles.sort((a,b)=>a.s-b.s);
 }
+/* ---------- GPS追随（現地ウォーク） ---------- */
+function startGPS(){
+ if(gpsWatch!=null)return;
+ try{
+   gpsWatch=navigator.geolocation.watchPosition(pos=>{
+     const {longitude,latitude,accuracy}=pos.coords;
+     gpsFix={lng:longitude,lat:latitude,acc:accuracy};
+     if(accuracy>60)return; // 低精度フィックスは表示のみで無視
+     const pr=projectToPath(path,[longitude,latitude]);
+     gpsOffRoute=pr.d; gpsTargetS=pr.s;
+   },err=>{
+     toast('位置情報を取得できません（'+err.message+'）。手動操作に切り替えます。');
+     stopGPS();gpsMode=false;setCtrlForMode();
+   },{enableHighAccuracy:true,maximumAge:1000,timeout:20000});
+ }catch(e){gpsMode=false;setCtrlForMode();}
+ try{if(navigator.wakeLock)navigator.wakeLock.request('screen');}catch(e){}
+}
+function stopGPS(){
+ if(gpsWatch!=null){try{navigator.geolocation.clearWatch(gpsWatch);}catch(e){}gpsWatch=null;}
+}
+function setCtrlForMode(){
+ ['btnWalk','btnDash','btnJump'].forEach(id=>{const b=$(id);if(b)b.style.display=gpsMode?'none':'';});
+ const g=$('hGps');if(g)g.style.display=gpsMode?'':'none';
+}
 /* ---------- ゴースト（ベスト記録の再走） ---------- */
 function setupGhost(){
  if(ghostMarker){ghostMarker.remove();ghostMarker=null;}
@@ -786,6 +830,7 @@ function popText(txt,bad){
 }
 function enterBuilding(){
  mode='elev';
+ stopGPS();
  curSamples.push([elapsed,path.len]);
  if(!bestRun||elapsed<bestRun.time){bestRun={time:elapsed,samples:curSamples};bestUpdated=true;}
  if(ghostMarker){ghostMarker.remove();ghostMarker=null;}
@@ -975,10 +1020,15 @@ function setViewMode(v){
  }
 }
 $('btnView').addEventListener('click',()=>setViewMode(viewMode==='fp'?'tp':'fp'));
+$('btnGps').addEventListener('click',()=>{
+ gpsWant=!gpsWant;
+ $('btnGps').textContent='📍 現地GPSモード：'+(gpsWant?'ON':'OFF');
+ $('btnGps').classList.toggle('sel',gpsWant);
+});
 $('btnHibiya').onclick=()=>startGame('hibiya');
 $('btnOedo').onclick=()=>startGame('oedo');
 $('btnRetry').onclick=()=>{$('clear').classList.add('hidden');startGame(route.key);};
-$('btnTitle').onclick=()=>{$('clear').classList.add('hidden');$('title').classList.remove('hidden');mode='title';};
+$('btnTitle').onclick=()=>{stopGPS();$('clear').classList.add('hidden');$('title').classList.remove('hidden');mode='title';};
 
 /* ---------- main loop ---------- */
 let last=performance.now();
@@ -1017,7 +1067,34 @@ function frame(now){
    }
    const airborne=jumpT>0.08&&jumpT<0.54;
    if(!walking&&jumpT>0&&viewMode==='fp'&&!birdView)applyCamera();
-   if(walking){
+   if(gpsMode){
+     // 実位置追随：スナップ先へ滑らかに移動（ジッタ吸収）
+     const dS=gpsTargetS-S;
+     let step=dS*Math.min(1,dt*2.5);
+     const maxStep=14*dt;
+     step=Math.max(-maxStep,Math.min(maxStep,step));
+     const moving=Math.abs(step)>0.02;
+     if(moving){
+       S+=step;
+       bearing=lerpAngle(bearing,bearingAt(path,S),Math.min(1,dt*3));
+       if(!birdView)applyCamera();
+       if(now-lastWalk>300){lastWalk=now;
+         const w=map.getSource('walked');if(w)w.setData(routeGeoJSON(Math.min(S,path.len)));}
+       if((buildingMode==='plateau'||buildingMode==='photoreal')&&now-lastDeckUpdate>250){lastDeckUpdate=now;updateDeckLayers();}
+       if(elapsed-lastSample>0.5){lastSample=elapsed;curSamples.push([elapsed,S]);}
+     }
+     // 実物の信号のリマインド（ゲーム側では止めない）
+     for(const it of sigItems){
+       if(!it.gpsNote&&S<it.s&&it.s-S<28){it.gpsNote=true;
+         showBanner('🚥 この先 '+it.def.name,'実物の信号に従うこと。ゲームは待っていてくれる');}
+     }
+     // HUD：精度とルート逸脱
+     const g=$('hGps');
+     if(g&&gpsFix){
+       g.textContent=gpsOffRoute>60?('📍 ⚠ ルートから'+Math.round(gpsOffRoute)+'m'):('📍 ±'+Math.round(gpsFix.acc)+'m');
+     }
+   }
+   else if(walking){
      if(birdView){birdView=false;}
      const v=dashing?22:8; // m/s（ゲーム速度）
      let newS=S+v*dt;
